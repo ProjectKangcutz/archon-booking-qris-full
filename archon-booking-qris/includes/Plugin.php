@@ -82,6 +82,11 @@ final class Plugin {
 	private function register_hooks(): void {
 		add_action( 'init', array( $this, 'load_textdomain' ) );
 		add_action( 'admin_init', array( $this, 'maybe_upgrade_schema' ) );
+
+		if ( is_admin() ) {
+			$menu_page = new Admin\MenuPage();
+			$menu_page->register();
+		}
 	}
 
 	/**

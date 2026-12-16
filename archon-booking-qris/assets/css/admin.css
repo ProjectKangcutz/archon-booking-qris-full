@@ -1,0 +1,206 @@
+/* Archon Booking & Queue QRIS — WP Admin Styles */
+
+.abq-admin-wrap {
+	max-width: 1440px;
+}
+
+.abq-admin-header {
+	margin-bottom: 20px;
+}
+
+.abq-admin-header h1 {
+	margin-bottom: 4px;
+}
+
+.abq-admin-subtitle {
+	margin: 0;
+	color: #50575e;
+	font-size: 13px;
+}
+
+.abq-admin-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 28px;
+}
+
+.abq-admin-section-heading {
+	margin: 0 0 12px;
+	font-size: 16px;
+	font-weight: 600;
+	color: #1d2327;
+}
+
+.abq-admin-grid {
+	display: grid;
+	grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
+	gap: 20px;
+	align-items: start;
+}
+
+.abq-admin-card {
+	background: #ffffff;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	padding: 20px;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+.abq-admin-card-title {
+	margin: 0 0 16px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid #dcdcde;
+	font-size: 15px;
+	font-weight: 600;
+	color: #1d2327;
+}
+
+.abq-admin-form {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.abq-admin-form-row {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+}
+
+.abq-admin-form-group {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.abq-admin-form-group label {
+	font-weight: 600;
+	font-size: 13px;
+	color: #1d2327;
+}
+
+.abq-admin-form-group input[type="text"],
+.abq-admin-form-group input[type="number"],
+.abq-admin-form-group input[type="time"],
+.abq-admin-form-group input[type="date"],
+.abq-admin-form-group select,
+.abq-admin-form-group textarea {
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.abq-admin-required {
+	color: #b32d2e;
+}
+
+.abq-admin-help {
+	font-size: 11px;
+	color: #646970;
+}
+
+.abq-admin-checkbox-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.abq-admin-form-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 4px;
+}
+
+.abq-admin-table-wrap {
+	overflow-x: auto;
+}
+
+.abq-admin-table th,
+.abq-admin-table td {
+	vertical-align: middle;
+}
+
+.abq-admin-col-id {
+	width: 52px;
+}
+
+.abq-admin-col-actions {
+	width: 210px;
+}
+
+.abq-admin-row-desc {
+	margin-top: 3px;
+	font-size: 12px;
+	color: #646970;
+}
+
+.abq-admin-badge {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 3px;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.5;
+	white-space: nowrap;
+}
+
+.abq-admin-badge--active {
+	background-color: #edfaef;
+	color: #0a6b24;
+	border: 1px solid #b8e6bf;
+}
+
+.abq-admin-badge--inactive {
+	background-color: #f0f0f1;
+	color: #50575e;
+	border: 1px solid #dcdcde;
+}
+
+.abq-admin-badge--closed {
+	background-color: #fcf0f1;
+	color: #8a2424;
+	border: 1px solid #f1b7b9;
+}
+
+.abq-admin-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.abq-admin-btn-danger {
+	color: #b32d2e !important;
+	border-color: #d63638 !important;
+}
+
+.abq-admin-btn-danger:hover,
+.abq-admin-btn-danger:focus {
+	background-color: #fcf0f1 !important;
+	color: #8a2424 !important;
+	border-color: #b32d2e !important;
+}
+
+.abq-admin-empty {
+	margin: 0;
+	padding: 16px;
+	background: #f6f7f7;
+	border: 1px dashed #c3c4c7;
+	border-radius: 4px;
+	color: #50575e;
+}
+
+@media screen and (max-width: 1080px) {
+	.abq-admin-grid {
+		grid-template-columns: 1fr;
+	}
+}
+
+@media screen and (max-width: 600px) {
+	.abq-admin-form-row {
+		grid-template-columns: 1fr;
+	}
+}
