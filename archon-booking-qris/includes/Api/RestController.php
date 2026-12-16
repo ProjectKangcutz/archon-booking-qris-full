@@ -1,12 +1,13 @@
 <?php
 /**
- * REST API controller for slots lookup and booking creation.
+ * REST API controller for slots lookup, QRIS bookings, status polling, and Midtrans webhook.
  *
  * @package ArchonDigital\BookingQris\Api
  */
 
 namespace ArchonDigital\BookingQris\Api;
 
+use ArchonDigital\BookingQris\Payment\MidtransClient;
 use ArchonDigital\BookingQris\Services\QueueService;
 use WP_Error;
 use WP_REST_Request;
@@ -37,12 +38,21 @@ final class RestController {
 	private QueueService $queue_service;
 
 	/**
-	 * Inject QueueService dependency.
+	 * Midtrans Core API client.
 	 *
-	 * @param QueueService $queue_service Queue service instance.
+	 * @var MidtransClient
 	 */
-	public function __construct( QueueService $queue_service ) {
-		$this->queue_service = $queue_service;
+	private MidtransClient $midtrans_client;
+
+	/**
+	 * Inject domain service dependencies.
+	 *
+	 * @param QueueService   $queue_service   Queue service instance.
+	 * @param MidtransClient $midtrans_client Midtrans client instance.
+	 */
+	public function __construct( QueueService $queue_service, MidtransClient $midtrans_client ) {
+		$this->queue_service   = $queue_service;
+		$this->midtrans_client = $midtrans_client;
 	}
 
 	/**
@@ -55,7 +65,7 @@ final class RestController {
 	}
 
 	/**
-	 * Register GET /slots and POST /bookings routes.
+	 * Register public booking, status, and Midtrans webhook routes.
 	 *
 	 * @return void
 	 */
@@ -129,6 +139,33 @@ final class RestController {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::API_NAMESPACE,
+			'/bookings/(?P<code>[A-Za-z0-9-]+)/status',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'get_booking_status' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'code' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::API_NAMESPACE,
+			'/midtrans-webhook',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_midtrans_webhook' ),
+				'permission_callback' => '__return_true',
+			)
+		);
 	}
 
 	/**
@@ -150,7 +187,7 @@ final class RestController {
 	}
 
 	/**
-	 * Handle POST /wp-json/archon-bq/v1/bookings.
+	 * Handle POST /wp-json/archon-bq/v1/bookings and trigger QRIS charge when price > 0.
 	 *
 	 * @param WP_REST_Request $request REST request object.
 	 * @return WP_REST_Response|WP_Error
@@ -165,11 +202,64 @@ final class RestController {
 			'customer_email' => $request->get_param( 'customer_email' ),
 		);
 
-		$result = $this->queue_service->create_booking( $payload );
+		$booking = $this->queue_service->create_booking( $payload );
+		if ( is_wp_error( $booking ) ) {
+			return $booking;
+		}
+
+		if ( (int) $booking['price'] > 0 ) {
+			$transaction = $this->midtrans_client->charge_qris( $booking );
+			if ( is_wp_error( $transaction ) ) {
+				$this->queue_service->mark_booking_status( (int) $booking['id'], 'cancelled' );
+				return $transaction;
+			}
+
+			$booking['transaction'] = $transaction;
+		} else {
+			$this->queue_service->mark_booking_status( (int) $booking['id'], 'confirmed' );
+			$booking['status']      = 'confirmed';
+			$booking['transaction'] = null;
+		}
+
+		return new WP_REST_Response( $booking, 201 );
+	}
+
+	/**
+	 * Handle GET /wp-json/archon-bq/v1/bookings/{code}/status.
+	 *
+	 * @param WP_REST_Request $request REST request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function get_booking_status( WP_REST_Request $request ) {
+		$code   = (string) $request->get_param( 'code' );
+		$result = $this->queue_service->get_booking_status_by_code( $code );
+
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
 
-		return new WP_REST_Response( $result, 201 );
+		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * Handle POST /wp-json/archon-bq/v1/midtrans-webhook.
+	 *
+	 * @param WP_REST_Request $request REST request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function handle_midtrans_webhook( WP_REST_Request $request ) {
+		$payload = $request->get_json_params();
+		if ( ! is_array( $payload ) || empty( $payload ) ) {
+			$raw_body = $request->get_body();
+			$decoded  = json_decode( $raw_body, true );
+			$payload  = is_array( $decoded ) ? $decoded : array();
+		}
+
+		$result = $this->midtrans_client->handle_webhook( $payload );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return new WP_REST_Response( $result, 200 );
 	}
 }

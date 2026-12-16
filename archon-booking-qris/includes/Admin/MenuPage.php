@@ -31,6 +31,13 @@ final class MenuPage {
 	public const SCHEDULES_SLUG = 'archon-booking-qris-schedules';
 
 	/**
+	 * Midtrans & QRIS settings submenu slug.
+	 *
+	 * @var string
+	 */
+	public const SETTINGS_SLUG = 'archon-booking-qris-settings';
+
+	/**
 	 * Services admin page controller.
 	 *
 	 * @var ServicesPage
@@ -45,6 +52,13 @@ final class MenuPage {
 	private SchedulesPage $schedules_page;
 
 	/**
+	 * Settings admin page controller.
+	 *
+	 * @var SettingsPage
+	 */
+	private SettingsPage $settings_page;
+
+	/**
 	 * Registered page hook suffixes for conditional asset loading.
 	 *
 	 * @var string[]
@@ -57,6 +71,7 @@ final class MenuPage {
 	public function __construct() {
 		$this->services_page  = new ServicesPage();
 		$this->schedules_page = new SchedulesPage();
+		$this->settings_page  = new SettingsPage();
 	}
 
 	/**
@@ -103,6 +118,15 @@ final class MenuPage {
 			array( $this->schedules_page, 'render' )
 		);
 
+		$settings_hook = add_submenu_page(
+			self::MENU_SLUG,
+			__( 'Pengaturan — Archon Booking', 'archon-booking-qris' ),
+			__( 'Pengaturan', 'archon-booking-qris' ),
+			'manage_options',
+			self::SETTINGS_SLUG,
+			array( $this->settings_page, 'render' )
+		);
+
 		if ( is_string( $top_hook ) && '' !== $top_hook ) {
 			$this->hook_suffixes[] = $top_hook;
 		}
@@ -117,6 +141,11 @@ final class MenuPage {
 		if ( is_string( $schedules_hook ) && '' !== $schedules_hook ) {
 			$this->hook_suffixes[] = $schedules_hook;
 			add_action( 'load-' . $schedules_hook, array( $this->schedules_page, 'handle_actions' ) );
+		}
+
+		if ( is_string( $settings_hook ) && '' !== $settings_hook ) {
+			$this->hook_suffixes[] = $settings_hook;
+			add_action( 'load-' . $settings_hook, array( $this->settings_page, 'handle_actions' ) );
 		}
 
 		$this->hook_suffixes = array_values( array_unique( $this->hook_suffixes ) );

@@ -22,9 +22,7 @@ require_once __DIR__ . '/includes/Autoloader.php';
  * @return void
  */
 function abq_uninstall_single_site(): void {
-	if ( function_exists( 'wp_unschedule_hook' ) ) {
-		wp_unschedule_hook( 'abq_cleanup_expired_bookings' );
-	}
+	\ArchonDigital\BookingQris\Cron\ExpirationJob::unschedule();
 
 	$delete_data = (bool) get_option(
 		\ArchonDigital\BookingQris\Plugin::OPTION_DELETE_DATA_ON_UNINSTALL,
@@ -47,6 +45,7 @@ function abq_uninstall_single_site(): void {
 
 	delete_option( \ArchonDigital\BookingQris\Plugin::OPTION_DB_VERSION );
 	delete_option( \ArchonDigital\BookingQris\Plugin::OPTION_DELETE_DATA_ON_UNINSTALL );
+	delete_option( \ArchonDigital\BookingQris\Admin\SettingsPage::OPTION_KEY );
 }
 
 if ( is_multisite() ) {

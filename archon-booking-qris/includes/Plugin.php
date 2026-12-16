@@ -54,6 +54,13 @@ final class Plugin {
 	private ?Services\QueueService $queue_service = null;
 
 	/**
+	 * Midtrans Core API client.
+	 *
+	 * @var Payment\MidtransClient|null
+	 */
+	private ?Payment\MidtransClient $midtrans_client = null;
+
+	/**
 	 * Prevent direct instantiation.
 	 */
 	private function __construct() {}
@@ -85,6 +92,19 @@ final class Plugin {
 	}
 
 	/**
+	 * Get shared MidtransClient instance.
+	 *
+	 * @return Payment\MidtransClient
+	 */
+	public function midtrans_client(): Payment\MidtransClient {
+		if ( null === $this->midtrans_client ) {
+			$this->midtrans_client = new Payment\MidtransClient();
+		}
+
+		return $this->midtrans_client;
+	}
+
+	/**
 	 * Initialize plugin hooks on plugins_loaded.
 	 *
 	 * @return void
@@ -103,7 +123,10 @@ final class Plugin {
 		add_action( 'init', array( $this, 'load_textdomain' ) );
 		add_action( 'admin_init', array( $this, 'maybe_upgrade_schema' ) );
 
-		$rest_controller = new Api\RestController( $this->queue_service() );
+		$expiration_job = new Cron\ExpirationJob();
+		$expiration_job->register();
+
+		$rest_controller = new Api\RestController( $this->queue_service(), $this->midtrans_client() );
 		$rest_controller->register();
 
 		if ( is_admin() ) {
@@ -182,6 +205,7 @@ final class Plugin {
 			add_option( self::OPTION_DELETE_DATA_ON_UNINSTALL, 0 );
 		}
 
+		Cron\ExpirationJob::schedule();
 		flush_rewrite_rules();
 	}
 
@@ -218,10 +242,7 @@ final class Plugin {
 	 * @return void
 	 */
 	private static function deactivate_single_site(): void {
-		if ( function_exists( 'wp_unschedule_hook' ) ) {
-			wp_unschedule_hook( 'abq_cleanup_expired_bookings' );
-		}
-
+		Cron\ExpirationJob::unschedule();
 		flush_rewrite_rules();
 	}
 

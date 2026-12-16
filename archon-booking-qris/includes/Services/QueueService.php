@@ -7,6 +7,7 @@
 
 namespace ArchonDigital\BookingQris\Services;
 
+use ArchonDigital\BookingQris\Admin\SettingsPage;
 use ArchonDigital\BookingQris\Database\Schema;
 use WP_Error;
 
@@ -216,9 +217,11 @@ final class QueueService {
 		$services_table = $tables['services'];
 		$bookings_table = $tables['bookings'];
 
-		$now        = current_time( 'mysql' );
-		$expires_ts = strtotime( $now . ' UTC' ) + ( self::PAYMENT_HOLD_MINUTES * MINUTE_IN_SECONDS );
-		$expires_at = gmdate( 'Y-m-d H:i:s', $expires_ts );
+		$settings       = SettingsPage::get_settings();
+		$expiry_minutes = max( 1, (int) $settings['qris_expiry_minutes'] );
+		$now            = current_time( 'mysql' );
+		$expires_ts     = strtotime( $now . ' UTC' ) + ( $expiry_minutes * MINUTE_IN_SECONDS );
+		$expires_at     = gmdate( 'Y-m-d H:i:s', $expires_ts );
 
 		$wpdb->query( 'START TRANSACTION' );
 
@@ -318,6 +321,102 @@ final class QueueService {
 			'status'         => 'pending_payment',
 			'expires_at'     => $expires_at,
 			'created_at'     => $now,
+		);
+	}
+
+	/**
+	 * Update booking status by ID.
+	 *
+	 * @param int    $booking_id Booking ID.
+	 * @param string $status     New booking status.
+	 * @return bool
+	 */
+	public function mark_booking_status( int $booking_id, string $status ): bool {
+		if ( $booking_id <= 0 ) {
+			return false;
+		}
+
+		global $wpdb;
+
+		$tables  = Schema::get_table_names();
+		$updated = $wpdb->update(
+			$tables['bookings'],
+			array(
+				'status'     => sanitize_key( $status ),
+				'updated_at' => current_time( 'mysql' ),
+			),
+			array( 'id' => $booking_id ),
+			array( '%s', '%s' ),
+			array( '%d' )
+		);
+
+		return false !== $updated;
+	}
+
+	/**
+	 * Fetch public booking and QRIS payment status by booking code.
+	 *
+	 * @param string $booking_code Unique booking code.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public function get_booking_status_by_code( string $booking_code ) {
+		$code = strtoupper( trim( sanitize_text_field( $booking_code ) ) );
+		if ( '' === $code || ! preg_match( '/^[A-Z0-9-]{6,40}$/', $code ) ) {
+			return new WP_Error( 'abq_invalid_booking_code', __( 'Kode booking tidak valid.', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		global $wpdb;
+
+		$tables             = Schema::get_table_names();
+		$bookings_table     = $tables['bookings'];
+		$services_table     = $tables['services'];
+		$transactions_table = $tables['transactions'];
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT b.id, b.booking_code, b.service_id, b.booking_date, b.slot_time,
+					b.queue_number, b.queue_sequence, b.customer_name, b.status, b.expires_at,
+					s.name AS service_name, s.price AS service_price,
+					t.order_id, t.gross_amount, t.qr_string, t.qr_url, t.payment_status
+				FROM `{$bookings_table}` b
+				INNER JOIN `{$services_table}` s ON b.service_id = s.id
+				LEFT JOIN `{$transactions_table}` t ON t.booking_id = b.id
+				WHERE b.booking_code = %s
+				ORDER BY t.id DESC
+				LIMIT 1",
+				$code
+			)
+		);
+
+		if ( ! is_object( $row ) ) {
+			return new WP_Error( 'abq_booking_not_found', __( 'Booking tidak ditemukan.', 'archon-booking-qris' ), array( 'status' => 404 ) );
+		}
+
+		$status = (string) $row->status;
+		if ( 'pending_payment' === $status && null !== $row->expires_at && (string) $row->expires_at <= current_time( 'mysql' ) ) {
+			$this->mark_booking_status( (int) $row->id, 'expired' );
+			$status = 'expired';
+		}
+
+		return array(
+			'booking_code'   => (string) $row->booking_code,
+			'status'         => $status,
+			'service_id'     => (int) $row->service_id,
+			'service_name'   => (string) $row->service_name,
+			'booking_date'   => (string) $row->booking_date,
+			'slot_time'      => substr( (string) $row->slot_time, 0, 5 ),
+			'queue_number'   => (string) $row->queue_number,
+			'queue_sequence' => (int) $row->queue_sequence,
+			'customer_name'  => (string) $row->customer_name,
+			'expires_at'     => $row->expires_at,
+			'payment'        => null !== $row->order_id ? array(
+				'order_id'       => (string) $row->order_id,
+				'gross_amount'   => (int) $row->gross_amount,
+				'payment_status' => (string) $row->payment_status,
+				'qr_string'      => $row->qr_string,
+				'qr_url'         => $row->qr_url,
+			) : null,
 		);
 	}
 
