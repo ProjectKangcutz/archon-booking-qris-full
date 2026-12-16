@@ -280,6 +280,8 @@ final class RestController {
 			$booking['transaction'] = null;
 		}
 
+		unset( $booking['id'], $booking['customer_phone'], $booking['customer_email'] );
+
 		return new WP_REST_Response( $booking, 201 );
 	}
 

@@ -5,7 +5,7 @@
  * Description:       Standalone appointment booking, queue management, and QRIS payment plugin for WordPress.
  * Version:           1.0.0
  * Requires at least: 6.0
- * Requires PHP:      7.4
+ * Requires PHP:      8.1
  * Author:            Archon Digital
  * Author URI:        https://archondigital.web.id
  * License:           GPL-2.0-or-later

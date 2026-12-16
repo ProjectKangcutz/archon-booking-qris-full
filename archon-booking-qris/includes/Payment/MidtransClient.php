@@ -158,9 +158,18 @@ final class MidtransClient {
 
 		$midtrans_tx_id = isset( $decoded['transaction_id'] ) ? sanitize_text_field( (string) $decoded['transaction_id'] ) : null;
 		$payment_status = isset( $decoded['transaction_status'] ) ? sanitize_key( (string) $decoded['transaction_status'] ) : 'pending';
-		$qr_string      = isset( $decoded['qr_string'] ) ? (string) $decoded['qr_string'] : null;
+		$qr_string      = isset( $decoded['qr_string'] ) ? sanitize_text_field( (string) $decoded['qr_string'] ) : null;
 		$qr_url         = $this->extract_qr_url( $decoded );
-		$now            = current_time( 'mysql' );
+
+		if ( empty( $qr_string ) && empty( $qr_url ) ) {
+			return new WP_Error(
+				'abq_midtrans_missing_qr',
+				__( 'Midtrans tidak mengembalikan data QRIS yang valid.', 'archon-booking-qris' ),
+				array( 'status' => 502 )
+			);
+		}
+
+		$now = current_time( 'mysql' );
 
 		global $wpdb;
 
@@ -239,49 +248,40 @@ final class MidtransClient {
 		$tables             = Schema::get_table_names();
 		$transactions_table = $tables['transactions'];
 		$bookings_table     = $tables['bookings'];
+		$now                = current_time( 'mysql' );
+
+		$wpdb->query( 'START TRANSACTION' );
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$transaction = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT * FROM `{$transactions_table}` WHERE order_id = %s LIMIT 1",
+				"SELECT * FROM `{$transactions_table}` WHERE order_id = %s LIMIT 1 FOR UPDATE",
 				$order_id
 			)
 		);
 
 		if ( ! is_object( $transaction ) ) {
+			$wpdb->query( 'ROLLBACK' );
 			return new WP_Error( 'abq_transaction_not_found', __( 'Transaksi tidak ditemukan.', 'archon-booking-qris' ), array( 'status' => 404 ) );
 		}
 
 		if ( (int) round( (float) $gross_amount_raw ) !== (int) $transaction->gross_amount ) {
+			$wpdb->query( 'ROLLBACK' );
 			return new WP_Error( 'abq_amount_mismatch', __( 'Nominal gross_amount tidak sesuai.', 'archon-booking-qris' ), array( 'status' => 400 ) );
 		}
-
-		$now = current_time( 'mysql' );
-
-		$wpdb->update(
-			$transactions_table,
-			array(
-				'midtrans_transaction_id' => null !== $midtrans_tx_id && '' !== $midtrans_tx_id ? $midtrans_tx_id : $transaction->midtrans_transaction_id,
-				'payment_status'          => $transaction_status,
-				'raw_payload'             => wp_json_encode( $payload ),
-				'updated_at'              => $now,
-			),
-			array( 'id' => (int) $transaction->id ),
-			array( '%s', '%s', '%s', '%s' ),
-			array( '%d' )
-		);
 
 		$booking_id = (int) $transaction->booking_id;
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$booking = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT id, booking_code, status FROM `{$bookings_table}` WHERE id = %d LIMIT 1",
+				"SELECT id, booking_code, status FROM `{$bookings_table}` WHERE id = %d LIMIT 1 FOR UPDATE",
 				$booking_id
 			)
 		);
 
 		if ( ! is_object( $booking ) ) {
+			$wpdb->query( 'ROLLBACK' );
 			return new WP_Error( 'abq_booking_not_found', __( 'Data booking terkait tidak ditemukan.', 'archon-booking-qris' ), array( 'status' => 404 ) );
 		}
 
@@ -292,10 +292,10 @@ final class MidtransClient {
 			|| ( 'capture' === $transaction_status && 'accept' === $fraud_status );
 
 		if ( $is_paid ) {
-			// Idempotent transition: only confirm if still awaiting payment or expired before webhook arrival.
+			// Idempotent transition: confirm if awaiting payment or safely recover if expired just before webhook arrival.
 			if ( in_array( $current_booking_status, array( 'pending_payment', 'expired' ), true ) ) {
 				$new_booking_status = 'confirmed';
-				$wpdb->update(
+				$booking_updated    = $wpdb->update(
 					$bookings_table,
 					array(
 						'status'     => 'confirmed',
@@ -305,11 +305,16 @@ final class MidtransClient {
 					array( '%s', '%s' ),
 					array( '%d' )
 				);
+
+				if ( false === $booking_updated ) {
+					$wpdb->query( 'ROLLBACK' );
+					return new WP_Error( 'abq_webhook_db_error', __( 'Gagal memperbarui status booking.', 'archon-booking-qris' ), array( 'status' => 500 ) );
+				}
 			}
 		} elseif ( in_array( $transaction_status, array( 'expire', 'cancel', 'deny' ), true ) ) {
 			if ( 'pending_payment' === $current_booking_status ) {
 				$new_booking_status = 'expire' === $transaction_status ? 'expired' : 'cancelled';
-				$wpdb->update(
+				$booking_updated    = $wpdb->update(
 					$bookings_table,
 					array(
 						'status'     => $new_booking_status,
@@ -319,8 +324,41 @@ final class MidtransClient {
 					array( '%s', '%s' ),
 					array( '%d' )
 				);
+
+				if ( false === $booking_updated ) {
+					$wpdb->query( 'ROLLBACK' );
+					return new WP_Error( 'abq_webhook_db_error', __( 'Gagal memperbarui status booking.', 'archon-booking-qris' ), array( 'status' => 500 ) );
+				}
 			}
 		}
+
+		$audit_payload               = $payload;
+		$audit_payload['_abq_audit'] = array(
+			'previous_booking_status' => $current_booking_status,
+			'new_booking_status'      => $new_booking_status,
+			'recovered_from_expired'  => ( $is_paid && 'expired' === $current_booking_status ),
+			'processed_at'            => $now,
+		);
+
+		$tx_updated = $wpdb->update(
+			$transactions_table,
+			array(
+				'midtrans_transaction_id' => null !== $midtrans_tx_id && '' !== $midtrans_tx_id ? $midtrans_tx_id : $transaction->midtrans_transaction_id,
+				'payment_status'          => $transaction_status,
+				'raw_payload'             => wp_json_encode( $audit_payload ),
+				'updated_at'              => $now,
+			),
+			array( 'id' => (int) $transaction->id ),
+			array( '%s', '%s', '%s', '%s' ),
+			array( '%d' )
+		);
+
+		if ( false === $tx_updated ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'abq_webhook_db_error', __( 'Gagal menyimpan log webhook transaksi.', 'archon-booking-qris' ), array( 'status' => 500 ) );
+		}
+
+		$wpdb->query( 'COMMIT' );
 
 		return array(
 			'ok'             => true,

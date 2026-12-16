@@ -395,27 +395,54 @@ final class QueueService {
 
 		$status = (string) $row->status;
 		if ( 'pending_payment' === $status && null !== $row->expires_at && (string) $row->expires_at <= current_time( 'mysql' ) ) {
-			$this->mark_booking_status( (int) $row->id, 'expired' );
-			$status = 'expired';
+			$expired_rows = $wpdb->update(
+				$bookings_table,
+				array(
+					'status'     => 'expired',
+					'updated_at' => current_time( 'mysql' ),
+				),
+				array(
+					'id'     => (int) $row->id,
+					'status' => 'pending_payment',
+				),
+				array( '%s', '%s' ),
+				array( '%d', '%s' )
+			);
+
+			if ( false !== $expired_rows && $expired_rows > 0 ) {
+				$status = 'expired';
+			} else {
+				// Re-read in case a concurrent webhook confirmed the booking.
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$latest_status = $wpdb->get_var(
+					$wpdb->prepare( "SELECT status FROM `{$bookings_table}` WHERE id = %d LIMIT 1", (int) $row->id )
+				);
+				if ( is_string( $latest_status ) && '' !== $latest_status ) {
+					$status = $latest_status;
+				}
+			}
 		}
+
+		$is_pending = ( 'pending_payment' === $status );
 
 		return array(
 			'booking_code'   => (string) $row->booking_code,
 			'status'         => $status,
 			'service_id'     => (int) $row->service_id,
 			'service_name'   => (string) $row->service_name,
+			'price'          => (int) $row->service_price,
 			'booking_date'   => (string) $row->booking_date,
 			'slot_time'      => substr( (string) $row->slot_time, 0, 5 ),
 			'queue_number'   => (string) $row->queue_number,
 			'queue_sequence' => (int) $row->queue_sequence,
 			'customer_name'  => (string) $row->customer_name,
-			'expires_at'     => $row->expires_at,
+			'expires_at'     => $is_pending ? $row->expires_at : null,
 			'payment'        => null !== $row->order_id ? array(
 				'order_id'       => (string) $row->order_id,
 				'gross_amount'   => (int) $row->gross_amount,
 				'payment_status' => (string) $row->payment_status,
-				'qr_string'      => $row->qr_string,
-				'qr_url'         => $row->qr_url,
+				'qr_string'      => $is_pending ? $row->qr_string : null,
+				'qr_url'         => $is_pending ? $row->qr_url : null,
 			) : null,
 		);
 	}

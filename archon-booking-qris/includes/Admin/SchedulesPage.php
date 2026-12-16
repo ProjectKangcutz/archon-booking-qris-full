@@ -459,14 +459,14 @@ final class SchedulesPage {
 								<p class="abq-admin-empty"><?php esc_html_e( 'Belum ada jadwal jam operasional mingguan yang diatur.', 'archon-booking-qris' ); ?></p>
 							<?php else : ?>
 								<div class="abq-admin-table-wrap">
-									<table class="wp-list-table widefat fixed striped abq-admin-table">
+									<table class="wp-list-table widefat striped abq-admin-table abq-admin-schedules-table">
 										<thead>
 											<tr>
-												<th><?php esc_html_e( 'Target Layanan', 'archon-booking-qris' ); ?></th>
-												<th><?php esc_html_e( 'Hari', 'archon-booking-qris' ); ?></th>
-												<th><?php esc_html_e( 'Jam Buka', 'archon-booking-qris' ); ?></th>
-												<th><?php esc_html_e( 'Jam Tutup', 'archon-booking-qris' ); ?></th>
-												<th class="abq-admin-col-actions"><?php esc_html_e( 'Aksi', 'archon-booking-qris' ); ?></th>
+												<th class="abq-admin-col-target"><?php esc_html_e( 'Target Layanan', 'archon-booking-qris' ); ?></th>
+												<th class="abq-admin-col-day"><?php esc_html_e( 'Hari', 'archon-booking-qris' ); ?></th>
+												<th class="abq-admin-col-time"><?php esc_html_e( 'Jam Buka', 'archon-booking-qris' ); ?></th>
+												<th class="abq-admin-col-time"><?php esc_html_e( 'Jam Tutup', 'archon-booking-qris' ); ?></th>
+												<th class="abq-admin-col-actions abq-admin-col-actions--compact"><?php esc_html_e( 'Aksi', 'archon-booking-qris' ); ?></th>
 											</tr>
 										</thead>
 										<tbody>
@@ -489,17 +489,19 @@ final class SchedulesPage {
 												);
 												?>
 												<tr>
-													<td>
-														<?php if ( null === $row->service_id ) : ?>
-															<span class="abq-admin-badge abq-admin-badge--active"><?php echo esc_html( $service_label ); ?></span>
-														<?php else : ?>
-															<strong><?php echo esc_html( $service_label ); ?></strong>
-														<?php endif; ?>
+													<td class="abq-admin-col-target">
+														<div class="abq-admin-target-cell">
+															<?php if ( null === $row->service_id ) : ?>
+																<span class="abq-admin-badge abq-admin-badge--active"><?php echo esc_html( $service_label ); ?></span>
+															<?php else : ?>
+																<strong class="abq-admin-target-name"><?php echo esc_html( $service_label ); ?></strong>
+															<?php endif; ?>
+														</div>
 													</td>
-													<td><?php echo esc_html( $day_label ); ?></td>
-													<td><code><?php echo esc_html( substr( (string) $row->start_time, 0, 5 ) ); ?></code></td>
-													<td><code><?php echo esc_html( substr( (string) $row->end_time, 0, 5 ) ); ?></code></td>
-													<td>
+													<td class="abq-admin-col-day"><?php echo esc_html( $day_label ); ?></td>
+													<td class="abq-admin-col-time"><code><?php echo esc_html( substr( (string) $row->start_time, 0, 5 ) ); ?></code></td>
+													<td class="abq-admin-col-time"><code><?php echo esc_html( substr( (string) $row->end_time, 0, 5 ) ); ?></code></td>
+													<td class="abq-admin-col-actions abq-admin-col-actions--compact">
 														<div class="abq-admin-actions">
 															<a
 																href="<?php echo esc_url( $delete_url ); ?>"
@@ -575,14 +577,14 @@ final class SchedulesPage {
 								<p class="abq-admin-empty"><?php esc_html_e( 'Tidak ada tanggal libur mendatang yang terjadwal.', 'archon-booking-qris' ); ?></p>
 							<?php else : ?>
 								<div class="abq-admin-table-wrap">
-									<table class="wp-list-table widefat fixed striped abq-admin-table">
+									<table class="wp-list-table widefat striped abq-admin-table abq-admin-schedules-table">
 										<thead>
 											<tr>
-												<th><?php esc_html_e( 'Tanggal Libur', 'archon-booking-qris' ); ?></th>
-												<th><?php esc_html_e( 'Hari', 'archon-booking-qris' ); ?></th>
-												<th><?php esc_html_e( 'Target Layanan', 'archon-booking-qris' ); ?></th>
-												<th><?php esc_html_e( 'Status', 'archon-booking-qris' ); ?></th>
-												<th class="abq-admin-col-actions"><?php esc_html_e( 'Aksi', 'archon-booking-qris' ); ?></th>
+												<th class="abq-admin-col-date"><?php esc_html_e( 'Tanggal Libur', 'archon-booking-qris' ); ?></th>
+												<th class="abq-admin-col-day"><?php esc_html_e( 'Hari', 'archon-booking-qris' ); ?></th>
+												<th class="abq-admin-col-target"><?php esc_html_e( 'Target Layanan', 'archon-booking-qris' ); ?></th>
+												<th class="abq-admin-col-status"><?php esc_html_e( 'Status', 'archon-booking-qris' ); ?></th>
+												<th class="abq-admin-col-actions abq-admin-col-actions--compact"><?php esc_html_e( 'Aksi', 'archon-booking-qris' ); ?></th>
 											</tr>
 										</thead>
 										<tbody>
@@ -605,19 +607,21 @@ final class SchedulesPage {
 												);
 												?>
 												<tr>
-													<td><code><?php echo esc_html( (string) $row->blackout_date ); ?></code></td>
-													<td><?php echo esc_html( $day_label ); ?></td>
-													<td>
-														<?php if ( null === $row->service_id ) : ?>
-															<span class="abq-admin-badge abq-admin-badge--inactive"><?php echo esc_html( $service_label ); ?></span>
-														<?php else : ?>
-															<strong><?php echo esc_html( $service_label ); ?></strong>
-														<?php endif; ?>
+													<td class="abq-admin-col-date"><code><?php echo esc_html( (string) $row->blackout_date ); ?></code></td>
+													<td class="abq-admin-col-day"><?php echo esc_html( $day_label ); ?></td>
+													<td class="abq-admin-col-target">
+														<div class="abq-admin-target-cell">
+															<?php if ( null === $row->service_id ) : ?>
+																<span class="abq-admin-badge abq-admin-badge--inactive"><?php echo esc_html( $service_label ); ?></span>
+															<?php else : ?>
+																<strong class="abq-admin-target-name"><?php echo esc_html( $service_label ); ?></strong>
+															<?php endif; ?>
+														</div>
 													</td>
-													<td>
+													<td class="abq-admin-col-status">
 														<span class="abq-admin-badge abq-admin-badge--closed"><?php esc_html_e( 'Tutup', 'archon-booking-qris' ); ?></span>
 													</td>
-													<td>
+													<td class="abq-admin-col-actions abq-admin-col-actions--compact">
 														<div class="abq-admin-actions">
 															<a
 																href="<?php echo esc_url( $delete_url ); ?>"

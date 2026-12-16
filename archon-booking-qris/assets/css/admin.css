@@ -117,11 +117,20 @@
 
 .abq-admin-table-wrap {
 	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+}
+
+.abq-admin-table {
+	table-layout: auto !important;
+	width: 100%;
+	border-collapse: collapse;
 }
 
 .abq-admin-table th,
 .abq-admin-table td {
 	vertical-align: middle;
+	padding: 10px 12px;
+	box-sizing: border-box;
 }
 
 .abq-admin-col-id {
@@ -132,6 +141,35 @@
 	width: 210px;
 }
 
+.abq-admin-col-actions--compact {
+	width: 96px;
+	white-space: nowrap;
+}
+
+.abq-admin-col-target {
+	min-width: 175px;
+}
+
+.abq-admin-col-day,
+.abq-admin-col-time,
+.abq-admin-col-date,
+.abq-admin-col-status {
+	white-space: nowrap;
+}
+
+.abq-admin-target-cell {
+	display: block;
+	max-width: 100%;
+	overflow: hidden;
+}
+
+.abq-admin-target-name {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .abq-admin-row-desc {
 	margin-top: 3px;
 	font-size: 12px;
@@ -140,12 +178,17 @@
 
 .abq-admin-badge {
 	display: inline-block;
-	padding: 2px 8px;
+	max-width: 100%;
+	padding: 3px 8px;
 	border-radius: 3px;
 	font-size: 11px;
 	font-weight: 600;
-	line-height: 1.5;
+	line-height: 1.4;
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	vertical-align: middle;
+	box-sizing: border-box;
 }
 
 .abq-admin-badge--active {
