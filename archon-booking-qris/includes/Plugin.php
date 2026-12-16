@@ -132,6 +132,9 @@ final class Plugin {
 		$shortcodes = new Frontend\Shortcodes( $this->queue_service() );
 		$shortcodes->register();
 
+		$monetization = new Monetization\MonetizationManager();
+		$monetization->register();
+
 		if ( is_admin() ) {
 			$menu_page = new Admin\MenuPage( $this->queue_service() );
 			$menu_page->register();

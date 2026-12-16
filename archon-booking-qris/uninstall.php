@@ -46,6 +46,9 @@ function abq_uninstall_single_site(): void {
 	delete_option( \ArchonDigital\BookingQris\Plugin::OPTION_DB_VERSION );
 	delete_option( \ArchonDigital\BookingQris\Plugin::OPTION_DELETE_DATA_ON_UNINSTALL );
 	delete_option( \ArchonDigital\BookingQris\Admin\SettingsPage::OPTION_KEY );
+	delete_option( \ArchonDigital\BookingQris\Monetization\MonetizationManager::OPTION_SETTINGS );
+	delete_option( \ArchonDigital\BookingQris\Monetization\MonetizationManager::OPTION_SLOTS );
+	\ArchonDigital\BookingQris\Monetization\MonetizationManager::clear_remote_cache();
 }
 
 if ( is_multisite() ) {

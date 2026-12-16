@@ -400,6 +400,8 @@ final class ServicesPage {
 				</div>
 			<?php endif; ?>
 
+			<?php do_action( 'abq_render_monetization_slot', 'admin_dashboard_top' ); ?>
+
 			<div class="abq-admin-metrics-grid" aria-label="<?php esc_attr_e( 'Ringkasan Metrik Harian', 'archon-booking-qris' ); ?>">
 				<div class="abq-admin-metric-card">
 					<span class="abq-admin-metric-label"><?php esc_html_e( 'Total Booking Hari Ini', 'archon-booking-qris' ); ?></span>
@@ -710,6 +712,8 @@ final class ServicesPage {
 					<?php endif; ?>
 				</div>
 			</div>
+
+			<?php do_action( 'abq_render_monetization_slot', 'admin_dashboard_bottom' ); ?>
 		</div>
 		<?php
 	}

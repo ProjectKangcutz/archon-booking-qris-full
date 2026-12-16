@@ -341,3 +341,66 @@
 		grid-template-columns: 1fr;
 	}
 }
+
+.abq-admin-ad-slot {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+	gap: 14px;
+	margin: 16px 0;
+}
+
+.abq-admin-ad-card {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 14px 16px;
+	background: #ffffff;
+	border: 1px solid #c3c4c7;
+	border-left: 4px solid #0f766e;
+	border-radius: 4px;
+}
+
+.abq-admin-ad-card .abq-ad-badge {
+	display: inline-block;
+	margin-bottom: 4px;
+	padding: 2px 7px;
+	border-radius: 3px;
+	font-size: 11px;
+	font-weight: 600;
+	background: #f0f6fc;
+	color: #1d4ed8;
+	border: 1px solid #bfdbfe;
+}
+
+.abq-admin-ad-card .abq-ad-thumb img {
+	width: 64px;
+	height: 64px;
+	object-fit: cover;
+	border-radius: 4px;
+	display: block;
+}
+
+.abq-admin-ad-card .abq-ad-body {
+	flex: 1;
+	min-width: 0;
+}
+
+.abq-admin-ad-card .abq-ad-title {
+	display: block;
+	font-size: 14px;
+	color: #1d2327;
+}
+
+.abq-admin-ad-card .abq-ad-desc {
+	margin: 4px 0 0;
+	font-size: 12px;
+	color: #50575e;
+}
+
+.abq-admin-ad-card .abq-ad-banner-wrap img {
+	max-width: 100%;
+	height: auto;
+	border-radius: 4px;
+	display: block;
+}
+

@@ -7,6 +7,7 @@
 
 namespace ArchonDigital\BookingQris\Frontend;
 
+use ArchonDigital\BookingQris\Monetization\SlotRenderer;
 use ArchonDigital\BookingQris\Services\QueueService;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -122,7 +123,12 @@ final class Shortcodes {
 		$services          = $this->queue_service->get_active_services();
 		$today             = current_time( 'Y-m-d' );
 
+		$header_slot = SlotRenderer::render( 'booking_page_header' );
+
 		ob_start();
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside SlotRenderer.
+		echo $header_slot;
+		SlotRenderer::enter_transactional_zone();
 		?>
 		<div class="abq-booking-widget" data-today="<?php echo esc_attr( $today ); ?>">
 			<div class="abq-card">
@@ -300,6 +306,10 @@ final class Shortcodes {
 			</div>
 		</div>
 		<?php
+		SlotRenderer::leave_transactional_zone();
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside SlotRenderer.
+		echo SlotRenderer::render( 'booking_page_info' );
+
 		return (string) ob_get_clean();
 	}
 
