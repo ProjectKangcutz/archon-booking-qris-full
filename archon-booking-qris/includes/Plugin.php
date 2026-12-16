@@ -47,6 +47,13 @@ final class Plugin {
 	private static ?self $instance = null;
 
 	/**
+	 * Queue & booking domain service.
+	 *
+	 * @var Services\QueueService|null
+	 */
+	private ?Services\QueueService $queue_service = null;
+
+	/**
 	 * Prevent direct instantiation.
 	 */
 	private function __construct() {}
@@ -62,6 +69,19 @@ final class Plugin {
 		}
 
 		return self::$instance;
+	}
+
+	/**
+	 * Get shared QueueService instance.
+	 *
+	 * @return Services\QueueService
+	 */
+	public function queue_service(): Services\QueueService {
+		if ( null === $this->queue_service ) {
+			$this->queue_service = new Services\QueueService();
+		}
+
+		return $this->queue_service;
 	}
 
 	/**
@@ -82,6 +102,9 @@ final class Plugin {
 	private function register_hooks(): void {
 		add_action( 'init', array( $this, 'load_textdomain' ) );
 		add_action( 'admin_init', array( $this, 'maybe_upgrade_schema' ) );
+
+		$rest_controller = new Api\RestController( $this->queue_service() );
+		$rest_controller->register();
 
 		if ( is_admin() ) {
 			$menu_page = new Admin\MenuPage();

@@ -1,0 +1,522 @@
+<?php
+/**
+ * Core queue, slot availability, and booking creation service.
+ *
+ * @package ArchonDigital\BookingQris\Services
+ */
+
+namespace ArchonDigital\BookingQris\Services;
+
+use ArchonDigital\BookingQris\Database\Schema;
+use WP_Error;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Calculates available booking slots and creates queued bookings atomically.
+ */
+final class QueueService {
+
+	/**
+	 * Booking payment hold duration in minutes.
+	 *
+	 * @var int
+	 */
+	public const PAYMENT_HOLD_MINUTES = 15;
+
+	/**
+	 * Return active statuses that occupy slot capacity.
+	 *
+	 * @return string[]
+	 */
+	public function get_occupying_statuses(): array {
+		return array( 'confirmed', 'checked_in', 'in_progress' );
+	}
+
+	/**
+	 * Fetch available slots and remaining quota for a service on a given date.
+	 *
+	 * @param int    $service_id Service ID.
+	 * @param string $date       Booking date in YYYY-MM-DD format.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public function get_available_slots( int $service_id, string $date ) {
+		if ( $service_id <= 0 ) {
+			return new WP_Error( 'abq_invalid_service', __( 'ID layanan tidak valid.', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		if ( ! $this->is_valid_date( $date ) ) {
+			return new WP_Error( 'abq_invalid_date', __( 'Format tanggal harus YYYY-MM-DD.', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		$service = $this->get_active_service( $service_id );
+		if ( null === $service ) {
+			return new WP_Error( 'abq_service_not_found', __( 'Layanan tidak ditemukan atau sedang nonaktif.', 'archon-booking-qris' ), array( 'status' => 404 ) );
+		}
+
+		$today = current_time( 'Y-m-d' );
+		if ( $date < $today ) {
+			return array(
+				'service_id' => $service_id,
+				'date'       => $date,
+				'is_closed'  => true,
+				'reason'     => __( 'Tanggal sudah terlewat.', 'archon-booking-qris' ),
+				'slots'      => array(),
+			);
+		}
+
+		if ( $this->is_blackout_date( $service_id, $date ) ) {
+			return array(
+				'service_id' => $service_id,
+				'date'       => $date,
+				'is_closed'  => true,
+				'reason'     => __( 'Layanan tutup pada tanggal libur ini.', 'archon-booking-qris' ),
+				'slots'      => array(),
+			);
+		}
+
+		$day_of_week = $this->get_day_of_week( $date );
+		$windows     = $this->get_operating_windows( $service_id, $day_of_week );
+
+		if ( empty( $windows ) ) {
+			return array(
+				'service_id' => $service_id,
+				'date'       => $date,
+				'is_closed'  => true,
+				'reason'     => __( 'Tidak ada jam operasional pada hari ini.', 'archon-booking-qris' ),
+				'slots'      => array(),
+			);
+		}
+
+		$duration_minutes = max( 5, (int) $service->duration_minutes );
+		$slot_capacity    = max( 1, (int) $service->slot_capacity );
+		$used_counts      = $this->get_booked_counts_by_slot( $service_id, $date );
+		$now_time         = current_time( 'H:i:s' );
+		$is_today         = ( $date === $today );
+
+		$slots      = array();
+		$seen_times = array();
+
+		foreach ( $windows as $window ) {
+			$start_ts = strtotime( $date . ' ' . $window->start_time . ' UTC' );
+			$end_ts   = strtotime( $date . ' ' . $window->end_time . ' UTC' );
+			$step_sec = $duration_minutes * 60;
+
+			if ( false === $start_ts || false === $end_ts || $end_ts <= $start_ts ) {
+				continue;
+			}
+
+			for ( $cursor = $start_ts; ( $cursor + $step_sec ) <= $end_ts; $cursor += $step_sec ) {
+				$slot_mysql = gmdate( 'H:i:s', $cursor );
+
+				if ( isset( $seen_times[ $slot_mysql ] ) ) {
+					continue;
+				}
+				$seen_times[ $slot_mysql ] = true;
+
+				$used            = isset( $used_counts[ $slot_mysql ] ) ? (int) $used_counts[ $slot_mysql ] : 0;
+				$remaining_quota = max( 0, $slot_capacity - $used );
+				$is_past         = ( $is_today && $slot_mysql <= $now_time );
+
+				if ( $is_past ) {
+					$remaining_quota = 0;
+				}
+
+				$slots[] = array(
+					'time'            => substr( $slot_mysql, 0, 5 ),
+					'slot_time'       => $slot_mysql,
+					'capacity'        => $slot_capacity,
+					'used'            => $used,
+					'remaining_quota' => $remaining_quota,
+					'sisa_kuota'      => $remaining_quota,
+					'is_available'    => ( ! $is_past && $remaining_quota > 0 ),
+				);
+			}
+		}
+
+		return array(
+			'service_id'       => $service_id,
+			'service_name'     => (string) $service->name,
+			'price'            => (int) $service->price,
+			'duration_minutes' => $duration_minutes,
+			'date'             => $date,
+			'is_closed'        => false,
+			'slots'            => $slots,
+		);
+	}
+
+	/**
+	 * Validate and create a booking with daily queue numbering and 15-minute expiry.
+	 *
+	 * @param array<string, mixed> $input Raw booking request data.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public function create_booking( array $input ) {
+		$service_id     = isset( $input['service_id'] ) ? absint( $input['service_id'] ) : 0;
+		$booking_date   = isset( $input['booking_date'] ) ? trim( sanitize_text_field( (string) $input['booking_date'] ) ) : '';
+		$raw_slot_time  = isset( $input['slot_time'] ) ? trim( sanitize_text_field( (string) $input['slot_time'] ) ) : '';
+		$customer_name  = isset( $input['customer_name'] ) ? trim( sanitize_text_field( (string) $input['customer_name'] ) ) : '';
+		$customer_phone = isset( $input['customer_phone'] ) ? trim( sanitize_text_field( (string) $input['customer_phone'] ) ) : '';
+		$customer_email = isset( $input['customer_email'] ) ? trim( sanitize_email( (string) $input['customer_email'] ) ) : '';
+
+		if ( $service_id <= 0 ) {
+			return new WP_Error( 'abq_invalid_service', __( 'Layanan wajib dipilih.', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		if ( ! $this->is_valid_date( $booking_date ) ) {
+			return new WP_Error( 'abq_invalid_date', __( 'Format tanggal booking harus YYYY-MM-DD.', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		$slot_mysql = $this->normalize_time( $raw_slot_time );
+		if ( null === $slot_mysql ) {
+			return new WP_Error( 'abq_invalid_slot', __( 'Format waktu slot tidak valid (HH:MM).', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		if ( '' === $customer_name || strlen( $customer_name ) > 150 ) {
+			return new WP_Error( 'abq_invalid_name', __( 'Nama pelanggan wajib diisi (maks. 150 karakter).', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		if ( '' === $customer_phone || ! preg_match( '/^[0-9+\-\s()]{8,40}$/', $customer_phone ) ) {
+			return new WP_Error( 'abq_invalid_phone', __( 'Nomor telepon/WhatsApp tidak valid.', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		if ( isset( $input['customer_email'] ) && '' !== trim( (string) $input['customer_email'] ) && ! is_email( $customer_email ) ) {
+			return new WP_Error( 'abq_invalid_email', __( 'Format email tidak valid.', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		$slots_result = $this->get_available_slots( $service_id, $booking_date );
+		if ( is_wp_error( $slots_result ) ) {
+			return $slots_result;
+		}
+
+		if ( ! empty( $slots_result['is_closed'] ) ) {
+			return new WP_Error( 'abq_schedule_closed', (string) ( $slots_result['reason'] ?? __( 'Jadwal tutup.', 'archon-booking-qris' ) ), array( 'status' => 409 ) );
+		}
+
+		$slot_matched = false;
+		foreach ( $slots_result['slots'] as $slot_item ) {
+			if ( $slot_item['slot_time'] === $slot_mysql ) {
+				$slot_matched = true;
+				if ( empty( $slot_item['is_available'] ) ) {
+					return new WP_Error( 'abq_slot_unavailable', __( 'Slot waktu sudah penuh atau terlewat.', 'archon-booking-qris' ), array( 'status' => 409 ) );
+				}
+				break;
+			}
+		}
+
+		if ( ! $slot_matched ) {
+			return new WP_Error( 'abq_slot_not_found', __( 'Slot waktu tidak sesuai jam operasional layanan.', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		global $wpdb;
+
+		$tables         = Schema::get_table_names();
+		$services_table = $tables['services'];
+		$bookings_table = $tables['bookings'];
+
+		$now        = current_time( 'mysql' );
+		$expires_ts = strtotime( $now . ' UTC' ) + ( self::PAYMENT_HOLD_MINUTES * MINUTE_IN_SECONDS );
+		$expires_at = gmdate( 'Y-m-d H:i:s', $expires_ts );
+
+		$wpdb->query( 'START TRANSACTION' );
+
+		// Lock service row to serialize concurrent quota & queue sequence allocation.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$locked_service = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM `{$services_table}` WHERE id = %d AND is_active = 1 FOR UPDATE",
+				$service_id
+			)
+		);
+
+		if ( null === $locked_service ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'abq_service_not_found', __( 'Layanan tidak ditemukan atau sedang nonaktif.', 'archon-booking-qris' ), array( 'status' => 404 ) );
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$used_in_slot = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM `{$bookings_table}`
+				WHERE service_id = %d
+				AND booking_date = %s
+				AND slot_time = %s
+				AND (
+					status IN ('confirmed', 'checked_in', 'in_progress')
+					OR (status = 'pending_payment' AND expires_at > %s)
+				)",
+				$service_id,
+				$booking_date,
+				$slot_mysql,
+				$now
+			)
+		);
+
+		if ( $used_in_slot >= max( 1, (int) $locked_service->slot_capacity ) ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'abq_slot_full', __( 'Kuota slot waktu baru saja terisi penuh.', 'archon-booking-qris' ), array( 'status' => 409 ) );
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$max_seq = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE(MAX(queue_sequence), 0) FROM `{$bookings_table}`
+				WHERE service_id = %d AND booking_date = %s FOR UPDATE",
+				$service_id,
+				$booking_date
+			)
+		);
+
+		$queue_sequence = $max_seq + 1;
+		$queue_prefix   = (string) $locked_service->queue_prefix;
+		$queue_number   = $queue_prefix . str_pad( (string) $queue_sequence, 3, '0', STR_PAD_LEFT );
+		$booking_code   = $this->generate_unique_booking_code( $booking_date );
+
+		$inserted = $wpdb->insert(
+			$bookings_table,
+			array(
+				'booking_code'   => $booking_code,
+				'service_id'     => $service_id,
+				'booking_date'   => $booking_date,
+				'slot_time'      => $slot_mysql,
+				'queue_number'   => $queue_number,
+				'queue_sequence' => $queue_sequence,
+				'customer_name'  => $customer_name,
+				'customer_phone' => $customer_phone,
+				'customer_email' => '' === $customer_email ? null : $customer_email,
+				'status'         => 'pending_payment',
+				'expires_at'     => $expires_at,
+				'created_at'     => $now,
+				'updated_at'     => $now,
+			),
+			array( '%s', '%d', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
+		);
+
+		if ( false === $inserted ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'abq_db_error', __( 'Gagal menyimpan data booking.', 'archon-booking-qris' ), array( 'status' => 500 ) );
+		}
+
+		$booking_id = (int) $wpdb->insert_id;
+		$wpdb->query( 'COMMIT' );
+
+		return array(
+			'id'             => $booking_id,
+			'booking_code'   => $booking_code,
+			'service_id'     => $service_id,
+			'service_name'   => (string) $locked_service->name,
+			'price'          => (int) $locked_service->price,
+			'booking_date'   => $booking_date,
+			'slot_time'      => substr( $slot_mysql, 0, 5 ),
+			'queue_number'   => $queue_number,
+			'queue_sequence' => $queue_sequence,
+			'customer_name'  => $customer_name,
+			'customer_phone' => $customer_phone,
+			'customer_email' => '' === $customer_email ? null : $customer_email,
+			'status'         => 'pending_payment',
+			'expires_at'     => $expires_at,
+			'created_at'     => $now,
+		);
+	}
+
+	/**
+	 * Retrieve an active service record by ID.
+	 *
+	 * @param int $service_id Service ID.
+	 * @return object|null
+	 */
+	private function get_active_service( int $service_id ): ?object {
+		global $wpdb;
+
+		$tables = Schema::get_table_names();
+		$table  = $tables['services'];
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM `{$table}` WHERE id = %d AND is_active = 1 LIMIT 1",
+				$service_id
+			)
+		);
+
+		return is_object( $row ) ? $row : null;
+	}
+
+	/**
+	 * Check if a given date is marked closed globally or for the service.
+	 *
+	 * @param int    $service_id Service ID.
+	 * @param string $date       Date (YYYY-MM-DD).
+	 * @return bool
+	 */
+	private function is_blackout_date( int $service_id, string $date ): bool {
+		global $wpdb;
+
+		$tables = Schema::get_table_names();
+		$table  = $tables['schedules'];
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$found = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM `{$table}`
+				WHERE is_closed = 1 AND blackout_date = %s AND (service_id = %d OR service_id IS NULL)
+				LIMIT 1",
+				$date,
+				$service_id
+			)
+		);
+
+		return null !== $found;
+	}
+
+	/**
+	 * Fetch operating hour windows for the service or fallback to global default.
+	 *
+	 * @param int $service_id  Service ID.
+	 * @param int $day_of_week Day of week (0 = Sunday .. 6 = Saturday).
+	 * @return object[]
+	 */
+	private function get_operating_windows( int $service_id, int $day_of_week ): array {
+		global $wpdb;
+
+		$tables = Schema::get_table_names();
+		$table  = $tables['schedules'];
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$specific = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT start_time, end_time FROM `{$table}`
+				WHERE service_id = %d AND day_of_week = %d AND is_closed = 0 AND blackout_date IS NULL
+				ORDER BY start_time ASC",
+				$service_id,
+				$day_of_week
+			)
+		);
+
+		if ( is_array( $specific ) && ! empty( $specific ) ) {
+			return $specific;
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$default = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT start_time, end_time FROM `{$table}`
+				WHERE service_id IS NULL AND day_of_week = %d AND is_closed = 0 AND blackout_date IS NULL
+				ORDER BY start_time ASC",
+				$day_of_week
+			)
+		);
+
+		return is_array( $default ) ? $default : array();
+	}
+
+	/**
+	 * Count active + non-expired pending_payment bookings grouped by slot_time.
+	 *
+	 * @param int    $service_id Service ID.
+	 * @param string $date       Date (YYYY-MM-DD).
+	 * @return array<string, int>
+	 */
+	private function get_booked_counts_by_slot( int $service_id, string $date ): array {
+		global $wpdb;
+
+		$tables = Schema::get_table_names();
+		$table  = $tables['bookings'];
+		$now    = current_time( 'mysql' );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT slot_time, COUNT(*) AS booked_count
+				FROM `{$table}`
+				WHERE service_id = %d
+				AND booking_date = %s
+				AND (
+					status IN ('confirmed', 'checked_in', 'in_progress')
+					OR (status = 'pending_payment' AND expires_at > %s)
+				)
+				GROUP BY slot_time",
+				$service_id,
+				$date,
+				$now
+			)
+		);
+
+		$counts = array();
+		if ( is_array( $rows ) ) {
+			foreach ( $rows as $row ) {
+				$counts[ (string) $row->slot_time ] = (int) $row->booked_count;
+			}
+		}
+
+		return $counts;
+	}
+
+	/**
+	 * Generate a unique booking code (ABQ-YYMMDD-XXXXXX).
+	 *
+	 * @param string $booking_date Booking date (YYYY-MM-DD).
+	 * @return string
+	 */
+	private function generate_unique_booking_code( string $booking_date ): string {
+		global $wpdb;
+
+		$tables = Schema::get_table_names();
+		$table  = $tables['bookings'];
+		$prefix = 'ABQ-' . gmdate( 'ymd', (int) strtotime( $booking_date . ' 00:00:00 UTC' ) ) . '-';
+
+		for ( $attempt = 0; $attempt < 5; $attempt++ ) {
+			$suffix = strtoupper( substr( bin2hex( random_bytes( 3 ) ), 0, 6 ) );
+			$code   = $prefix . $suffix;
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$exists = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM `{$table}` WHERE booking_code = %s LIMIT 1", $code ) );
+			if ( null === $exists ) {
+				return $code;
+			}
+		}
+
+		return $prefix . strtoupper( substr( wp_generate_password( 6, false, false ), 0, 6 ) );
+	}
+
+	/**
+	 * Validate YYYY-MM-DD date string.
+	 *
+	 * @param string $date Date string.
+	 * @return bool
+	 */
+	private function is_valid_date( string $date ): bool {
+		if ( ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $date, $matches ) ) {
+			return false;
+		}
+
+		return checkdate( (int) $matches[2], (int) $matches[3], (int) $matches[1] );
+	}
+
+	/**
+	 * Compute day of week (0 = Sunday .. 6 = Saturday) from YYYY-MM-DD.
+	 *
+	 * @param string $date Date string.
+	 * @return int
+	 */
+	private function get_day_of_week( string $date ): int {
+		$ts = strtotime( $date . ' 00:00:00 UTC' );
+		return false !== $ts ? (int) gmdate( 'w', $ts ) : 0;
+	}
+
+	/**
+	 * Normalize HH:MM or HH:MM:SS into HH:MM:00.
+	 *
+	 * @param string $time Raw time string.
+	 * @return string|null
+	 */
+	private function normalize_time( string $time ): ?string {
+		if ( preg_match( '/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/', $time, $matches ) ) {
+			return $matches[1] . ':' . $matches[2] . ':00';
+		}
+
+		return null;
+	}
+}
