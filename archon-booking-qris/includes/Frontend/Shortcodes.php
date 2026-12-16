@@ -336,6 +336,7 @@ final class Shortcodes {
 		$snapshot   = $this->queue_service->get_daily_queue_snapshot( $service_id > 0 ? $service_id : null );
 
 		ob_start();
+		SlotRenderer::enter_transactional_zone();
 		?>
 		<div
 			class="abq-queue-display js-abq-queue-display"
@@ -392,6 +393,7 @@ final class Shortcodes {
 			</div>
 		</div>
 		<?php
+		SlotRenderer::leave_transactional_zone();
 		return (string) ob_get_clean();
 	}
 }

@@ -243,8 +243,6 @@ final class SettingsPage {
 					</p>
 				</div>
 			</div>
-
-			<?php do_action( 'abq_render_monetization_slot', 'admin_settings_bottom' ); ?>
 		</div>
 		<?php
 	}

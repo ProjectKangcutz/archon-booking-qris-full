@@ -7,7 +7,6 @@
 
 namespace ArchonDigital\BookingQris\Admin;
 
-use ArchonDigital\BookingQris\Monetization\MonetizationPage;
 use ArchonDigital\BookingQris\Plugin;
 use ArchonDigital\BookingQris\Services\QueueService;
 
@@ -49,13 +48,6 @@ final class MenuPage {
 	public const OPERATOR_SLUG = 'archon-booking-qris-operator';
 
 	/**
-	 * Optional monetization module submenu slug.
-	 *
-	 * @var string
-	 */
-	public const MONETIZATION_SLUG = 'archon-booking-qris-monetization';
-
-	/**
 	 * Services admin page controller.
 	 *
 	 * @var ServicesPage
@@ -84,13 +76,6 @@ final class MenuPage {
 	private OperatorPage $operator_page;
 
 	/**
-	 * Optional monetization configuration controller.
-	 *
-	 * @var MonetizationPage
-	 */
-	private MonetizationPage $monetization_page;
-
-	/**
 	 * Registered page hook suffixes for conditional asset loading.
 	 *
 	 * @var string[]
@@ -110,11 +95,10 @@ final class MenuPage {
 	 * @param QueueService $queue_service Queue domain service.
 	 */
 	public function __construct( QueueService $queue_service ) {
-		$this->services_page     = new ServicesPage( $queue_service );
-		$this->schedules_page    = new SchedulesPage();
-		$this->settings_page     = new SettingsPage();
-		$this->operator_page     = new OperatorPage( $queue_service );
-		$this->monetization_page = new MonetizationPage();
+		$this->services_page  = new ServicesPage( $queue_service );
+		$this->schedules_page = new SchedulesPage();
+		$this->settings_page  = new SettingsPage();
+		$this->operator_page  = new OperatorPage( $queue_service );
 	}
 
 	/**
@@ -179,15 +163,6 @@ final class MenuPage {
 			array( $this->operator_page, 'render' )
 		);
 
-		$monetization_hook = add_submenu_page(
-			self::MENU_SLUG,
-			__( 'Monetisasi — Archon Booking', 'archon-booking-qris' ),
-			__( 'Monetisasi', 'archon-booking-qris' ),
-			'manage_options',
-			self::MONETIZATION_SLUG,
-			array( $this->monetization_page, 'render' )
-		);
-
 		if ( is_string( $top_hook ) && '' !== $top_hook ) {
 			$this->hook_suffixes[] = $top_hook;
 		}
@@ -213,11 +188,6 @@ final class MenuPage {
 			$this->hook_suffixes[]      = $operator_hook;
 			$this->operator_hook_suffix = $operator_hook;
 			add_action( 'load-' . $operator_hook, array( $this->operator_page, 'handle_actions' ) );
-		}
-
-		if ( is_string( $monetization_hook ) && '' !== $monetization_hook ) {
-			$this->hook_suffixes[] = $monetization_hook;
-			add_action( 'load-' . $monetization_hook, array( $this->monetization_page, 'handle_actions' ) );
 		}
 
 		$this->hook_suffixes = array_values( array_unique( $this->hook_suffixes ) );

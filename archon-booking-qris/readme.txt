@@ -4,7 +4,7 @@ Tags: booking, appointment, queue, qris, midtrans
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.1
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,6 +46,11 @@ Tidak. Archon Booking & Queue QRIS berjalan mandiri menggunakan tabel kustom Wor
 Handler webhook Midtrans memvalidasi signature SHA512 dalam transaksi database terkunci, mengonfirmasi booking dari status `expired` menjadi `confirmed`, dan mencatat jejak pemulihan pada kolom `raw_payload`.
 
 == Changelog ==
+
+= 1.2.0 =
+* Tambah modul monetisasi iklan otomatis Google AdSense untuk rilis gratis tanpa halaman pengaturan admin terpisah.
+* Batasi penayangan iklan hanya pada area non-transaksi yang diizinkan (`admin_dashboard_bottom`, `frontend_header`, `frontend_content_bottom`, `frontend_footer`, `booking_page_header`, `booking_page_info`) dengan proteksi penuh di dalam formulir booking, QRIS, konfirmasi pembayaran, dan tiket.
+* Muat skrip `adsbygoogle.js` maksimal satu kali per halaman secara bersyarat tanpa transmisi data pelanggan atau transaksi ke luar.
 
 = 1.1.0 =
 * Tambah dukungan mode layanan `scheduled`, `walk_in`, dan `both` untuk antrean langsung hari berjalan.
