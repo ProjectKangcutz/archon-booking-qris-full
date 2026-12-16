@@ -4,7 +4,7 @@ Tags: booking, appointment, queue, qris, midtrans
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.1
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -16,11 +16,11 @@ Plugin standalone WordPress untuk reservasi jadwal layanan, manajemen antrean lo
 
 **Fitur Utama:**
 * Standalone 100% tanpa WooCommerce atau dependency eksternal saat runtime.
-* Manajemen Master Layanan (harga, durasi slot, kapasitas kuota, dan prefix antrean).
+* Manajemen Master Layanan (harga, durasi slot, kapasitas kuota, mode booking `scheduled`/`walk_in`/`both`, dan prefix antrean) beserta ringkasan metrik harian.
 * Pengaturan Jam Operasional mingguan dan Tanggal Libur Khusus (Blackout Dates).
 * Integrasi Midtrans Core API QRIS (`/v2/charge`) dengan verifikasi webhook SHA512 idempoten dan WP-Cron kedaluwarsa otomatis.
-* Bypass QRIS otomatis untuk layanan gratis (`price = 0`) dengan penerbitan tiket antrean digital instan.
-* Monitor Antrean Layar Publik auto-refresh dan Panel Operator Loket di WP Admin (`check_in`, `call_next`, `recall`, `skip`, `complete`).
+* Bypass QRIS otomatis untuk layanan gratis (`price = 0`) dengan penerbitan tiket antrean digital instan dan token tiket unik.
+* Monitor Antrean Layar Publik auto-refresh dan Panel Operator Loket di WP Admin (`check_in`, `call_next`, `recall`, `skip`, `no_show`, `complete`) plus status refund terpisah (`none`, `refund_pending`, `refunded`).
 
 == Shortcodes ==
 
@@ -46,6 +46,13 @@ Tidak. Archon Booking & Queue QRIS berjalan mandiri menggunakan tabel kustom Wor
 Handler webhook Midtrans memvalidasi signature SHA512 dalam transaksi database terkunci, mengonfirmasi booking dari status `expired` menjadi `confirmed`, dan mencatat jejak pemulihan pada kolom `raw_payload`.
 
 == Changelog ==
+
+= 1.1.0 =
+* Tambah dukungan mode layanan `scheduled`, `walk_in`, dan `both` untuk antrean langsung hari berjalan.
+* Tambah `ticket_token` acak unik per booking dan validasi token pada endpoint cek status tiket.
+* Tambah status booking `no_show` serta aksi panggil ulang antrean `skipped` pada Panel Operator Loket.
+* Tambah kolom `refund_status` (`none`, `refund_pending`, `refunded`) pada `abq_transactions` terpisah dari status booking.
+* Tambah ringkasan metrik harian pada halaman utama Archon Booking.
 
 = 1.0.0 =
 * Rilis komersial perdana Archon Booking & Queue QRIS.

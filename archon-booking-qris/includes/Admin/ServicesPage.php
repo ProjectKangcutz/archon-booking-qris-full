@@ -8,6 +8,7 @@
 namespace ArchonDigital\BookingQris\Admin;
 
 use ArchonDigital\BookingQris\Database\Schema;
+use ArchonDigital\BookingQris\Services\QueueService;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -31,6 +32,22 @@ final class ServicesPage {
 	 * @var string
 	 */
 	private const FORM_STATE_TRANSIENT_PREFIX = 'abq_services_form_';
+
+	/**
+	 * Queue domain service for daily summary metrics.
+	 *
+	 * @var QueueService
+	 */
+	private QueueService $queue_service;
+
+	/**
+	 * Initialize ServicesPage controller.
+	 *
+	 * @param QueueService|null $queue_service Queue domain service.
+	 */
+	public function __construct( ?QueueService $queue_service = null ) {
+		$this->queue_service = $queue_service ?? new QueueService();
+	}
 
 	/**
 	 * Process POST and GET actions before headers are sent (Post-Redirect-Get).
@@ -80,6 +97,7 @@ final class ServicesPage {
 		$raw_duration     = isset( $_POST['duration_minutes'] ) ? sanitize_text_field( wp_unslash( $_POST['duration_minutes'] ) ) : '30';
 		$raw_capacity     = isset( $_POST['slot_capacity'] ) ? sanitize_text_field( wp_unslash( $_POST['slot_capacity'] ) ) : '1';
 		$raw_queue_prefix = isset( $_POST['queue_prefix'] ) ? sanitize_text_field( wp_unslash( $_POST['queue_prefix'] ) ) : 'A-';
+		$booking_mode     = isset( $_POST['booking_mode'] ) ? sanitize_key( wp_unslash( $_POST['booking_mode'] ) ) : 'scheduled';
 		$is_active        = isset( $_POST['is_active'] ) ? 1 : 0;
 
 		$name         = trim( $raw_name );
@@ -121,6 +139,11 @@ final class ServicesPage {
 			$errors[] = __( 'Prefix antrean hanya boleh berisi huruf, angka, atau tanda hubung (-) maksimal 10 karakter.', 'archon-booking-qris' );
 		}
 
+		if ( ! in_array( $booking_mode, QueueService::VALID_BOOKING_MODES, true ) ) {
+			$errors[]     = __( 'Mode pemesanan layanan tidak valid.', 'archon-booking-qris' );
+			$booking_mode = 'scheduled';
+		}
+
 		if ( ! empty( $errors ) ) {
 			$this->set_notice( 'error', implode( ' ', $errors ) );
 			$this->set_form_state(
@@ -132,6 +155,7 @@ final class ServicesPage {
 					'duration_minutes' => $raw_duration,
 					'slot_capacity'    => $raw_capacity,
 					'queue_prefix'     => $queue_prefix,
+					'booking_mode'     => $booking_mode,
 					'is_active'        => $is_active,
 				)
 			);
@@ -174,11 +198,12 @@ final class ServicesPage {
 					'duration_minutes' => $duration_minutes,
 					'slot_capacity'    => $slot_capacity,
 					'queue_prefix'     => $queue_prefix,
+					'booking_mode'     => $booking_mode,
 					'is_active'        => $is_active,
 					'updated_at'       => $now,
 				),
 				array( 'id' => $service_id ),
-				array( '%s', '%s', '%d', '%d', '%d', '%s', '%d', '%s' ),
+				array( '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%d', '%s' ),
 				array( '%d' )
 			);
 
@@ -197,11 +222,12 @@ final class ServicesPage {
 					'duration_minutes' => $duration_minutes,
 					'slot_capacity'    => $slot_capacity,
 					'queue_prefix'     => $queue_prefix,
+					'booking_mode'     => $booking_mode,
 					'is_active'        => $is_active,
 					'created_at'       => $now,
 					'updated_at'       => $now,
 				),
-				array( '%s', '%s', '%d', '%d', '%d', '%s', '%d', '%s', '%s' )
+				array( '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%d', '%s', '%s' )
 			);
 
 			if ( false === $inserted ) {
@@ -343,6 +369,7 @@ final class ServicesPage {
 			'duration_minutes' => $editing_item ? (string) $editing_item->duration_minutes : '30',
 			'slot_capacity'    => $editing_item ? (string) $editing_item->slot_capacity : '1',
 			'queue_prefix'     => $editing_item ? (string) $editing_item->queue_prefix : 'A-',
+			'booking_mode'     => $editing_item && ! empty( $editing_item->booking_mode ) ? (string) $editing_item->booking_mode : 'scheduled',
 			'is_active'        => $editing_item ? (int) $editing_item->is_active : 1,
 		);
 
@@ -350,14 +377,20 @@ final class ServicesPage {
 			$form_values = wp_parse_args( $form_state, $form_values );
 		}
 
-		$is_editing = (int) $form_values['id'] > 0;
-		$notice     = $this->consume_notice();
+		$is_editing    = (int) $form_values['id'] > 0;
+		$notice        = $this->consume_notice();
+		$daily_metrics = $this->queue_service->get_daily_dashboard_metrics();
+		$mode_labels   = array(
+			'scheduled' => __( 'Terjadwal', 'archon-booking-qris' ),
+			'walk_in'   => __( 'Walk-In', 'archon-booking-qris' ),
+			'both'      => __( 'Terjadwal & Walk-In', 'archon-booking-qris' ),
+		);
 		?>
 		<div class="wrap abq-admin-wrap">
 			<div class="abq-admin-header">
 				<div>
-					<h1><?php esc_html_e( 'Archon Booking — Manajemen Layanan', 'archon-booking-qris' ); ?></h1>
-					<p class="abq-admin-subtitle"><?php esc_html_e( 'Kelola daftar layanan, tarif QRIS, durasi sesi, kapasitas slot, dan prefix nomor antrean.', 'archon-booking-qris' ); ?></p>
+					<h1><?php esc_html_e( 'Archon Booking — Ringkasan & Manajemen Layanan', 'archon-booking-qris' ); ?></h1>
+					<p class="abq-admin-subtitle"><?php esc_html_e( 'Pantau metrik harian dan kelola layanan, tarif QRIS, mode antrean (scheduled/walk-in), kapasitas slot, serta prefix antrean.', 'archon-booking-qris' ); ?></p>
 				</div>
 			</div>
 
@@ -366,6 +399,71 @@ final class ServicesPage {
 					<p><?php echo esc_html( $notice['message'] ); ?></p>
 				</div>
 			<?php endif; ?>
+
+			<div class="abq-admin-metrics-grid" aria-label="<?php esc_attr_e( 'Ringkasan Metrik Harian', 'archon-booking-qris' ); ?>">
+				<div class="abq-admin-metric-card">
+					<span class="abq-admin-metric-label"><?php esc_html_e( 'Total Booking Hari Ini', 'archon-booking-qris' ); ?></span>
+					<strong class="abq-admin-metric-value"><?php echo esc_html( (string) $daily_metrics['total_bookings'] ); ?></strong>
+					<span class="abq-admin-metric-meta">
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: 1: scheduled count, 2: walk-in count */
+								__( 'Terjadwal: %1$d · Walk-In: %2$d', 'archon-booking-qris' ),
+								(int) $daily_metrics['scheduled_count'],
+								(int) $daily_metrics['walk_in_count']
+							)
+						);
+						?>
+					</span>
+				</div>
+				<div class="abq-admin-metric-card">
+					<span class="abq-admin-metric-label"><?php esc_html_e( 'Antrean Aktif / Menunggu', 'archon-booking-qris' ); ?></span>
+					<strong class="abq-admin-metric-value"><?php echo esc_html( (string) $daily_metrics['active_count'] ); ?></strong>
+					<span class="abq-admin-metric-meta">
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: %d: completed count */
+								__( 'Selesai hari ini: %d', 'archon-booking-qris' ),
+								(int) $daily_metrics['completed_count']
+							)
+						);
+						?>
+					</span>
+				</div>
+				<div class="abq-admin-metric-card">
+					<span class="abq-admin-metric-label"><?php esc_html_e( 'No-Show & Dilewati', 'archon-booking-qris' ); ?></span>
+					<strong class="abq-admin-metric-value"><?php echo esc_html( (string) ( (int) $daily_metrics['no_show_count'] + (int) $daily_metrics['skipped_count'] ) ); ?></strong>
+					<span class="abq-admin-metric-meta">
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: 1: no_show count, 2: skipped count */
+								__( 'No-Show: %1$d · Dilewati: %2$d', 'archon-booking-qris' ),
+								(int) $daily_metrics['no_show_count'],
+								(int) $daily_metrics['skipped_count']
+							)
+						);
+						?>
+					</span>
+				</div>
+				<div class="abq-admin-metric-card">
+					<span class="abq-admin-metric-label"><?php esc_html_e( 'Pendapatan QRIS Hari Ini', 'archon-booking-qris' ); ?></span>
+					<strong class="abq-admin-metric-value"><?php echo esc_html( 'Rp ' . number_format( (int) $daily_metrics['paid_revenue'], 0, ',', '.' ) ); ?></strong>
+					<span class="abq-admin-metric-meta">
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: %d: pending refund count */
+								__( 'Pending Refund: %d transaksi', 'archon-booking-qris' ),
+								(int) $daily_metrics['pending_refund_count']
+							)
+						);
+						?>
+					</span>
+				</div>
+			</div>
 
 			<div class="abq-admin-grid">
 				<div class="abq-admin-card">
@@ -463,6 +561,22 @@ final class ServicesPage {
 						</div>
 
 						<div class="abq-admin-form-group">
+							<label for="abq-service-booking-mode"><?php esc_html_e( 'Mode Pemesanan Layanan', 'archon-booking-qris' ); ?></label>
+							<select id="abq-service-booking-mode" name="booking_mode">
+								<option value="scheduled" <?php selected( (string) $form_values['booking_mode'], 'scheduled' ); ?>>
+									<?php esc_html_e( 'Terjadwal (Pilih Slot Waktu)', 'archon-booking-qris' ); ?>
+								</option>
+								<option value="walk_in" <?php selected( (string) $form_values['booking_mode'], 'walk_in' ); ?>>
+									<?php esc_html_e( 'Walk-In (Antrean Langsung Hari Ini)', 'archon-booking-qris' ); ?>
+								</option>
+								<option value="both" <?php selected( (string) $form_values['booking_mode'], 'both' ); ?>>
+									<?php esc_html_e( 'Keduanya (Terjadwal & Walk-In)', 'archon-booking-qris' ); ?>
+								</option>
+							</select>
+							<span class="abq-admin-help"><?php esc_html_e( 'Walk-In memungkinkan pelanggan mengambil nomor antrean hari berjalan tanpa memilih slot jam.', 'archon-booking-qris' ); ?></span>
+						</div>
+
+						<div class="abq-admin-form-group">
 							<label class="abq-admin-checkbox-label" for="abq-service-active">
 								<input
 									type="checkbox"
@@ -500,11 +614,12 @@ final class ServicesPage {
 						<p class="abq-admin-empty"><?php esc_html_e( 'Belum ada layanan yang ditambahkan. Silakan tambahkan layanan pertama melalui formulir di samping.', 'archon-booking-qris' ); ?></p>
 					<?php else : ?>
 						<div class="abq-admin-table-wrap">
-							<table class="wp-list-table widefat fixed striped abq-admin-table">
+							<table class="wp-list-table widefat striped abq-admin-table">
 								<thead>
 									<tr>
 										<th class="abq-admin-col-id"><?php esc_html_e( 'ID', 'archon-booking-qris' ); ?></th>
 										<th><?php esc_html_e( 'Nama Layanan', 'archon-booking-qris' ); ?></th>
+										<th><?php esc_html_e( 'Mode', 'archon-booking-qris' ); ?></th>
 										<th><?php esc_html_e( 'Prefix', 'archon-booking-qris' ); ?></th>
 										<th><?php esc_html_e( 'Harga', 'archon-booking-qris' ); ?></th>
 										<th><?php esc_html_e( 'Durasi', 'archon-booking-qris' ); ?></th>
@@ -516,15 +631,17 @@ final class ServicesPage {
 								<tbody>
 									<?php foreach ( $services as $service ) : ?>
 										<?php
-										$id          = (int) $service->id;
-										$is_active   = 1 === (int) $service->is_active;
-										$edit_url    = $this->get_page_url(
+										$id           = (int) $service->id;
+										$is_active    = 1 === (int) $service->is_active;
+										$mode_key     = ! empty( $service->booking_mode ) ? (string) $service->booking_mode : 'scheduled';
+										$mode_label   = $mode_labels[ $mode_key ] ?? $mode_key;
+										$edit_url     = $this->get_page_url(
 											array(
 												'action'     => 'edit',
 												'service_id' => $id,
 											)
 										);
-										$toggle_url  = wp_nonce_url(
+										$toggle_url   = wp_nonce_url(
 											$this->get_page_url(
 												array(
 													'action'     => 'toggle',
@@ -533,7 +650,7 @@ final class ServicesPage {
 											),
 											'abq_toggle_service_' . $id
 										);
-										$delete_url  = wp_nonce_url(
+										$delete_url   = wp_nonce_url(
 											$this->get_page_url(
 												array(
 													'action'     => 'delete',
@@ -542,7 +659,7 @@ final class ServicesPage {
 											),
 											'abq_delete_service_' . $id
 										);
-										$price_label = 'Rp ' . number_format( (int) $service->price, 0, ',', '.' );
+										$price_label  = 'Rp ' . number_format( (int) $service->price, 0, ',', '.' );
 										?>
 										<tr>
 											<td><?php echo esc_html( (string) $id ); ?></td>
@@ -551,6 +668,11 @@ final class ServicesPage {
 												<?php if ( ! empty( $service->description ) ) : ?>
 													<div class="abq-admin-row-desc"><?php echo esc_html( wp_trim_words( (string) $service->description, 12 ) ); ?></div>
 												<?php endif; ?>
+											</td>
+											<td class="abq-admin-col-status">
+												<span class="abq-admin-badge abq-admin-badge--mode">
+													<?php echo esc_html( $mode_label ); ?>
+												</span>
 											</td>
 											<td><code><?php echo esc_html( (string) $service->queue_prefix ); ?></code></td>
 											<td><?php echo esc_html( $price_label ); ?></td>

@@ -59,4 +59,46 @@
 				showLiveNotice('error', 'Koneksi gagal saat memperbarui antrean.');
 			});
 	});
+
+	document.addEventListener('click', function (event) {
+		var refundBtn = event.target.closest('.js-abq-refund-btn');
+		if (!refundBtn || !config.refundUrl) {
+			return;
+		}
+
+		event.preventDefault();
+		refundBtn.disabled = true;
+
+		var bookingId = Number(refundBtn.getAttribute('data-booking-id') || '0');
+		var refundStatus = refundBtn.getAttribute('data-refund-status') || '';
+
+		window.fetch(config.refundUrl, {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': config.nonce
+			},
+			body: JSON.stringify({
+				booking_id: bookingId,
+				refund_status: refundStatus
+			})
+		})
+			.then(function (res) {
+				return res.json().then(function (data) {
+					return { ok: res.ok, data: data };
+				});
+			})
+			.then(function (result) {
+				if (!result.ok) {
+					refundBtn.disabled = false;
+					showLiveNotice('error', (result.data && result.data.message) || 'Gagal memperbarui status refund.');
+					return;
+				}
+				window.location.reload();
+			})
+			.catch(function () {
+				refundBtn.disabled = false;
+				showLiveNotice('error', 'Koneksi gagal saat memperbarui status refund.');
+			});
+	});
 })();

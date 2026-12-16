@@ -95,7 +95,7 @@ final class MenuPage {
 	 * @param QueueService $queue_service Queue domain service.
 	 */
 	public function __construct( QueueService $queue_service ) {
-		$this->services_page  = new ServicesPage();
+		$this->services_page  = new ServicesPage( $queue_service );
 		$this->schedules_page = new SchedulesPage();
 		$this->settings_page  = new SettingsPage();
 		$this->operator_page  = new OperatorPage( $queue_service );
@@ -224,8 +224,9 @@ final class MenuPage {
 				'abq-admin-operator',
 				'abqOperatorConfig',
 				array(
-					'restUrl' => esc_url_raw( rest_url( 'archon-bq/v1/operator/action' ) ),
-					'nonce'   => wp_create_nonce( 'wp_rest' ),
+					'restUrl'   => esc_url_raw( rest_url( 'archon-bq/v1/operator/action' ) ),
+					'refundUrl' => esc_url_raw( rest_url( 'archon-bq/v1/operator/refund' ) ),
+					'nonce'     => wp_create_nonce( 'wp_rest' ),
 				)
 			);
 		}

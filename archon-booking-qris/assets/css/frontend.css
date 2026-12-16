@@ -79,6 +79,28 @@
 	box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
 }
 
+.abq-mode-switcher {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.abq-mode-option {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 12px;
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+	background: #f8fafc;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.abq-walkin-note {
+	margin: 0;
+}
+
 .abq-slots-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));

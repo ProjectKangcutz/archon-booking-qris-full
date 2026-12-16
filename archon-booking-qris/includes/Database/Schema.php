@@ -21,7 +21,7 @@ final class Schema {
 	 *
 	 * @var string
 	 */
-	public const DB_VERSION = '1.0.0';
+	public const DB_VERSION = '1.1.0';
 
 	/**
 	 * Return prefixed custom table names used by the plugin.
@@ -62,11 +62,13 @@ final class Schema {
 			duration_minutes INT UNSIGNED NOT NULL DEFAULT 30,
 			slot_capacity INT UNSIGNED NOT NULL DEFAULT 1,
 			queue_prefix VARCHAR(16) NOT NULL DEFAULT 'A-',
+			booking_mode VARCHAR(20) NOT NULL DEFAULT 'scheduled',
 			is_active TINYINT(1) NOT NULL DEFAULT 1,
 			created_at DATETIME NOT NULL,
 			updated_at DATETIME NOT NULL,
 			PRIMARY KEY  (id),
-			KEY is_active (is_active)
+			KEY is_active (is_active),
+			KEY booking_mode (booking_mode)
 		) {$charset_collate};";
 
 		$sql_schedules = "CREATE TABLE {$tables['schedules']} (
@@ -86,7 +88,9 @@ final class Schema {
 		$sql_bookings = "CREATE TABLE {$tables['bookings']} (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			booking_code VARCHAR(40) NOT NULL,
+			ticket_token VARCHAR(64) NOT NULL DEFAULT '',
 			service_id BIGINT UNSIGNED NOT NULL,
+			booking_mode VARCHAR(20) NOT NULL DEFAULT 'scheduled',
 			booking_date DATE NOT NULL,
 			slot_time TIME NOT NULL,
 			queue_number VARCHAR(32) NOT NULL,
@@ -100,6 +104,7 @@ final class Schema {
 			updated_at DATETIME NOT NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY booking_code (booking_code),
+			KEY ticket_token (ticket_token),
 			KEY slot_lookup (service_id, booking_date, slot_time, status),
 			KEY expiry_scan (status, expires_at)
 		) {$charset_collate};";
@@ -113,18 +118,48 @@ final class Schema {
 			qr_string TEXT NULL,
 			qr_url TEXT NULL,
 			payment_status VARCHAR(40) NOT NULL DEFAULT 'pending',
+			refund_status VARCHAR(24) NOT NULL DEFAULT 'none',
 			raw_payload LONGTEXT NULL,
 			created_at DATETIME NOT NULL,
 			updated_at DATETIME NOT NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY order_id (order_id),
-			KEY booking_id (booking_id)
+			KEY booking_id (booking_id),
+			KEY refund_status (refund_status)
 		) {$charset_collate};";
 
 		dbDelta( $sql_services );
 		dbDelta( $sql_schedules );
 		dbDelta( $sql_bookings );
 		dbDelta( $sql_transactions );
+	}
+
+	/**
+	 * Safely backfill v1.1.0 columns on legacy v1.0.0 rows after dbDelta() upgrade.
+	 *
+	 * @return void
+	 */
+	public static function backfill_v110_data(): void {
+		global $wpdb;
+
+		$tables         = self::get_table_names();
+		$bookings_table = $tables['bookings'];
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$legacy_ids = $wpdb->get_col( "SELECT id FROM `{$bookings_table}` WHERE ticket_token = '' OR ticket_token IS NULL LIMIT 500" );
+
+		if ( is_array( $legacy_ids ) && ! empty( $legacy_ids ) ) {
+			foreach ( $legacy_ids as $legacy_id ) {
+				$token = bin2hex( random_bytes( 16 ) );
+				$wpdb->update(
+					$bookings_table,
+					array( 'ticket_token' => $token ),
+					array( 'id' => (int) $legacy_id ),
+					array( '%s' ),
+					array( '%d' )
+				);
+			}
+		}
 	}
 
 	/**

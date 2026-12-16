@@ -19,6 +19,10 @@
 		var form = widget.querySelector('.js-abq-booking-form');
 		var serviceSelect = widget.querySelector('.js-abq-service');
 		var dateInput = widget.querySelector('.js-abq-date');
+		var modeWrap = widget.querySelector('.js-abq-mode-wrap');
+		var modeRadios = widget.querySelectorAll('.js-abq-mode-radio');
+		var walkinBanner = widget.querySelector('.js-abq-walkin-banner');
+		var slotsWrap = widget.querySelector('.js-abq-slots-wrap');
 		var slotInput = widget.querySelector('.js-abq-slot-input');
 		var slotsGrid = widget.querySelector('.js-abq-slots-grid');
 		var errorBox = widget.querySelector('.js-abq-error');
@@ -33,9 +37,11 @@
 		var amountEl = widget.querySelector('.js-abq-amount');
 		var digitalTicket = widget.querySelector('.js-abq-digital-ticket');
 		var ticketServiceEl = widget.querySelector('.js-abq-ticket-service');
+		var ticketModeEl = widget.querySelector('.js-abq-ticket-mode');
 		var ticketScheduleEl = widget.querySelector('.js-abq-ticket-schedule');
 		var ticketCustomerEl = widget.querySelector('.js-abq-ticket-customer');
 		var ticketTotalEl = widget.querySelector('.js-abq-ticket-total');
+		var ticketTokenEl = widget.querySelector('.js-abq-ticket-token');
 		var statusBanner = widget.querySelector('.js-abq-status-banner');
 		var resetBtn = widget.querySelector('.js-abq-reset');
 
@@ -43,6 +49,7 @@
 			return;
 		}
 
+		var today = widget.getAttribute('data-today') || '';
 		var pollTimer = null;
 		var countdownTimer = null;
 
@@ -78,11 +85,77 @@
 			slotsGrid.appendChild(p);
 		}
 
+		function getSelectedServiceOption() {
+			if (serviceSelect.selectedIndex < 0) {
+				return null;
+			}
+			return serviceSelect.options[serviceSelect.selectedIndex] || null;
+		}
+
+		function getServiceBookingMode() {
+			var opt = getSelectedServiceOption();
+			return opt ? (opt.getAttribute('data-booking-mode') || 'scheduled') : 'scheduled';
+		}
+
+		function getEffectiveBookingMode() {
+			var serviceMode = getServiceBookingMode();
+			if (serviceMode === 'walk_in') {
+				return 'walk_in';
+			}
+			if (serviceMode === 'both') {
+				var checked = form.querySelector('.js-abq-mode-radio:checked');
+				return checked && checked.value === 'walk_in' ? 'walk_in' : 'scheduled';
+			}
+			return 'scheduled';
+		}
+
+		function syncModeUI() {
+			var serviceMode = getServiceBookingMode();
+			var opt = getSelectedServiceOption();
+			var price = opt ? Number(opt.getAttribute('data-price') || '0') : 0;
+
+			if (modeWrap) {
+				modeWrap.style.display = serviceMode === 'both' ? 'flex' : 'none';
+			}
+
+			var effectiveMode = getEffectiveBookingMode();
+			var isWalkIn = effectiveMode === 'walk_in';
+
+			if (walkinBanner) {
+				walkinBanner.style.display = isWalkIn && serviceSelect.value ? 'block' : 'none';
+			}
+			if (slotsWrap) {
+				slotsWrap.style.display = isWalkIn ? 'none' : 'flex';
+			}
+
+			if (isWalkIn) {
+				dateInput.value = today;
+				dateInput.readOnly = true;
+				slotInput.value = '';
+			} else {
+				dateInput.readOnly = false;
+			}
+
+			if (submitBtn) {
+				if (isWalkIn) {
+					submitBtn.textContent = price > 0 ? 'Ambil Antrean & Bayar QRIS' : 'Ambil Antrean Sekarang';
+				} else {
+					submitBtn.textContent = price > 0 ? 'Buat Booking & Bayar QRIS' : 'Buat Booking Sekarang';
+				}
+			}
+		}
+
 		function loadSlots() {
+			syncModeUI();
+
 			var serviceId = serviceSelect.value;
 			var date = dateInput.value;
 			slotInput.value = '';
 			showError('');
+
+			if (getEffectiveBookingMode() === 'walk_in') {
+				return;
+			}
 
 			if (!serviceId || !date) {
 				setSlotsMessage('Pilih layanan dan tanggal untuk melihat slot tersedia.');
@@ -179,8 +252,13 @@
 			if (ticketServiceEl) {
 				ticketServiceEl.textContent = booking.service_name || '-';
 			}
+			if (ticketModeEl) {
+				ticketModeEl.textContent = booking.booking_mode === 'walk_in' ? 'Walk-In (Antrean Langsung)' : 'Terjadwal';
+			}
 			if (ticketScheduleEl) {
-				ticketScheduleEl.textContent = (booking.booking_date || '-') + ' · ' + (booking.slot_time || '-');
+				ticketScheduleEl.textContent = booking.booking_mode === 'walk_in'
+					? (booking.booking_date || '-') + ' · Walk-In (' + (booking.slot_time || '-') + ')'
+					: (booking.booking_date || '-') + ' · ' + (booking.slot_time || '-');
 			}
 			if (ticketCustomerEl) {
 				ticketCustomerEl.textContent = booking.customer_name || '-';
@@ -188,6 +266,9 @@
 			if (ticketTotalEl) {
 				var price = Number(booking.price || (booking.payment && booking.payment.gross_amount) || 0);
 				ticketTotalEl.textContent = price > 0 ? formatRupiah(price) : 'Gratis';
+			}
+			if (ticketTokenEl) {
+				ticketTokenEl.textContent = booking.ticket_token || '-';
 			}
 		}
 
@@ -236,9 +317,9 @@
 			resetBtn.style.display = 'inline-flex';
 		}
 
-		function startPolling(bookingCode) {
+		function startPolling(bookingCode, ticketToken) {
 			pollTimer = window.setInterval(function () {
-				var url = restBase + '/bookings/' + encodeURIComponent(bookingCode) + '/status';
+				var url = restBase + '/bookings/' + encodeURIComponent(bookingCode) + '/status?token=' + encodeURIComponent(ticketToken || '');
 				window.fetch(url)
 					.then(function (res) {
 						return res.ok ? res.json() : null;
@@ -257,7 +338,11 @@
 
 		serviceSelect.addEventListener('change', loadSlots);
 		dateInput.addEventListener('change', loadSlots);
+		modeRadios.forEach(function (radio) {
+			radio.addEventListener('change', loadSlots);
+		});
 
+		syncModeUI();
 		if (serviceSelect.value && dateInput.value) {
 			loadSlots();
 		}
@@ -270,7 +355,9 @@
 				showError('Silakan pilih layanan terlebih dahulu.');
 				return;
 			}
-			if (!slotInput.value) {
+
+			var effectiveMode = getEffectiveBookingMode();
+			if (effectiveMode === 'scheduled' && !slotInput.value) {
 				showError('Silakan pilih salah satu slot waktu yang tersedia.');
 				return;
 			}
@@ -291,8 +378,9 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					service_id: Number(serviceSelect.value),
-					booking_date: dateInput.value,
-					slot_time: slotInput.value,
+					booking_mode: effectiveMode,
+					booking_date: effectiveMode === 'walk_in' ? today : dateInput.value,
+					slot_time: effectiveMode === 'walk_in' ? '' : slotInput.value,
 					customer_name: nameVal,
 					customer_phone: phoneVal,
 					customer_email: emailVal
@@ -333,7 +421,7 @@
 					amountEl.textContent = 'Total: ' + formatRupiah(booking.price);
 					renderQrMedia(booking.transaction);
 					startCountdown(booking.expires_at, booking.created_at);
-					startPolling(booking.booking_code);
+					startPolling(booking.booking_code, booking.ticket_token);
 				})
 				.catch(function () {
 					submitBtn.disabled = false;
@@ -345,7 +433,7 @@
 			resetBtn.addEventListener('click', function () {
 				clearTimers();
 				form.reset();
-				dateInput.value = widget.getAttribute('data-today') || '';
+				dateInput.value = today;
 				if (digitalTicket) {
 					digitalTicket.style.display = 'none';
 				}
@@ -422,7 +510,9 @@
 
 							var meta = document.createElement('span');
 							meta.className = 'abq-waiting-meta';
-							meta.textContent = item.service_name + ' · ' + item.slot_time;
+							meta.textContent = item.booking_mode === 'walk_in'
+								? item.service_name + ' · Walk-In (' + item.slot_time + ')'
+								: item.service_name + ' · ' + item.slot_time;
 
 							var pill = document.createElement('span');
 							pill.className = 'abq-status-pill abq-status-pill--' + item.status;

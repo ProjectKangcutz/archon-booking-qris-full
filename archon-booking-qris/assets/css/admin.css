@@ -18,6 +18,42 @@
 	font-size: 13px;
 }
 
+.abq-admin-metrics-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 14px;
+	margin-bottom: 20px;
+}
+
+.abq-admin-metric-card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 14px 16px;
+	background: #ffffff;
+	border: 1px solid #c3c4c7;
+	border-left: 4px solid #2271b1;
+	border-radius: 4px;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+.abq-admin-metric-label {
+	font-size: 12px;
+	font-weight: 600;
+	color: #50575e;
+}
+
+.abq-admin-metric-value {
+	font-size: 22px;
+	line-height: 1.25;
+	color: #1d2327;
+}
+
+.abq-admin-metric-meta {
+	font-size: 12px;
+	color: #646970;
+}
+
 .abq-admin-stack {
 	display: flex;
 	flex-direction: column;
@@ -215,6 +251,25 @@
 	border: 1px solid #91caff;
 }
 
+.abq-admin-badge--mode {
+	background-color: #f0f6fc;
+	color: #1d4ed8;
+	border: 1px solid #bfdbfe;
+}
+
+.abq-admin-badge--warning {
+	background-color: #fef3c7;
+	color: #92400e;
+	border: 1px solid #fcd34d;
+}
+
+.abq-admin-refund-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 4px;
+}
+
 .abq-admin-operator-header {
 	display: flex;
 	flex-wrap: wrap;
@@ -275,10 +330,14 @@
 	.abq-admin-grid {
 		grid-template-columns: 1fr;
 	}
+	.abq-admin-metrics-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 }
 
 @media screen and (max-width: 600px) {
-	.abq-admin-form-row {
+	.abq-admin-form-row,
+	.abq-admin-metrics-grid {
 		grid-template-columns: 1fr;
 	}
 }

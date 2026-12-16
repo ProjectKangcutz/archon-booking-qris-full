@@ -112,13 +112,18 @@ final class RestController {
 						'type'              => 'integer',
 						'sanitize_callback' => 'absint',
 					),
+					'booking_mode'   => array(
+						'required'          => false,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_key',
+					),
 					'booking_date'   => array(
-						'required'          => true,
+						'required'          => false,
 						'type'              => 'string',
 						'sanitize_callback' => 'sanitize_text_field',
 					),
 					'slot_time'      => array(
-						'required'          => true,
+						'required'          => false,
 						'type'              => 'string',
 						'sanitize_callback' => 'sanitize_text_field',
 					),
@@ -149,7 +154,12 @@ final class RestController {
 				'callback'            => array( $this, 'get_booking_status' ),
 				'permission_callback' => '__return_true',
 				'args'                => array(
-					'code' => array(
+					'code'  => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'token' => array(
 						'required'          => true,
 						'type'              => 'string',
 						'sanitize_callback' => 'sanitize_text_field',
@@ -216,6 +226,28 @@ final class RestController {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::API_NAMESPACE,
+			'/operator/refund',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_operator_refund' ),
+				'permission_callback' => array( $this, 'can_manage_queue' ),
+				'args'                => array(
+					'booking_id'    => array(
+						'required'          => true,
+						'type'              => 'integer',
+						'sanitize_callback' => 'absint',
+					),
+					'refund_status' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_key',
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -254,6 +286,7 @@ final class RestController {
 	public function create_booking( WP_REST_Request $request ) {
 		$payload = array(
 			'service_id'     => $request->get_param( 'service_id' ),
+			'booking_mode'   => $request->get_param( 'booking_mode' ),
 			'booking_date'   => $request->get_param( 'booking_date' ),
 			'slot_time'      => $request->get_param( 'slot_time' ),
 			'customer_name'  => $request->get_param( 'customer_name' ),
@@ -293,7 +326,8 @@ final class RestController {
 	 */
 	public function get_booking_status( WP_REST_Request $request ) {
 		$code   = (string) $request->get_param( 'code' );
-		$result = $this->queue_service->get_booking_status_by_code( $code );
+		$token  = (string) $request->get_param( 'token' );
+		$result = $this->queue_service->get_booking_status_by_code( $code, $token );
 
 		if ( is_wp_error( $result ) ) {
 			return $result;
@@ -359,6 +393,24 @@ final class RestController {
 			$service_id > 0 ? $service_id : null
 		);
 
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * Handle POST /wp-json/archon-bq/v1/operator/refund.
+	 *
+	 * @param WP_REST_Request $request REST request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function handle_operator_refund( WP_REST_Request $request ) {
+		$booking_id    = absint( $request->get_param( 'booking_id' ) );
+		$refund_status = sanitize_key( (string) $request->get_param( 'refund_status' ) );
+
+		$result = $this->queue_service->update_refund_status( $booking_id, $refund_status );
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}

@@ -3,7 +3,7 @@
  * Plugin Name:       Archon Booking & Queue QRIS
  * Plugin URI:        https://archondigital.web.id
  * Description:       Standalone appointment booking, queue management, and QRIS payment plugin for WordPress.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Author:            Archon Digital
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'ABQ_VERSION' ) ) {
-	define( 'ABQ_VERSION', '1.0.0' );
+	define( 'ABQ_VERSION', '1.1.0' );
 }
 
 if ( ! defined( 'ABQ_PLUGIN_FILE' ) ) {

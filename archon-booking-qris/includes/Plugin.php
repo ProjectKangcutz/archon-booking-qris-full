@@ -161,6 +161,7 @@ final class Plugin {
 
 		if ( version_compare( $installed_version, Schema::DB_VERSION, '<' ) ) {
 			Schema::create_tables();
+			Schema::backfill_v110_data();
 			self::grant_capabilities();
 			update_option( self::OPTION_DB_VERSION, Schema::DB_VERSION );
 		}
@@ -200,6 +201,7 @@ final class Plugin {
 	 */
 	private static function activate_single_site(): void {
 		Schema::create_tables();
+		Schema::backfill_v110_data();
 		self::grant_capabilities();
 
 		update_option( self::OPTION_DB_VERSION, Schema::DB_VERSION );

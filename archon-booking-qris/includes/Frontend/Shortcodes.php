@@ -144,14 +144,16 @@ final class Shortcodes {
 									<option value=""><?php esc_html_e( '-- Pilih Layanan --', 'archon-booking-qris' ); ?></option>
 									<?php foreach ( $services as $service ) : ?>
 										<?php
-										$sid         = (int) $service->id;
-										$price_label = (int) $service->price > 0
+										$sid          = (int) $service->id;
+										$service_mode = ! empty( $service->booking_mode ) ? (string) $service->booking_mode : 'scheduled';
+										$price_label  = (int) $service->price > 0
 											? 'Rp ' . number_format( (int) $service->price, 0, ',', '.' )
 											: __( 'Gratis', 'archon-booking-qris' );
 										?>
 										<option
 											value="<?php echo esc_attr( (string) $sid ); ?>"
 											data-price="<?php echo esc_attr( (string) (int) $service->price ); ?>"
+											data-booking-mode="<?php echo esc_attr( $service_mode ); ?>"
 											<?php selected( $preset_service_id, $sid ); ?>
 										>
 											<?php
@@ -169,7 +171,7 @@ final class Shortcodes {
 								</select>
 							</div>
 
-							<div class="abq-field">
+							<div class="abq-field js-abq-date-wrap">
 								<label for="abq-input-date"><?php esc_html_e( 'Tanggal Kunjungan', 'archon-booking-qris' ); ?></label>
 								<input
 									type="date"
@@ -183,7 +185,25 @@ final class Shortcodes {
 							</div>
 						</div>
 
-						<div class="abq-field">
+						<div class="abq-field js-abq-mode-wrap" style="display:none;">
+							<label><?php esc_html_e( 'Mode Pemesanan', 'archon-booking-qris' ); ?></label>
+							<div class="abq-mode-switcher">
+								<label class="abq-mode-option">
+									<input type="radio" name="booking_mode" value="scheduled" class="js-abq-mode-radio" checked />
+									<span><?php esc_html_e( 'Booking Terjadwal (Pilih Slot)', 'archon-booking-qris' ); ?></span>
+								</label>
+								<label class="abq-mode-option">
+									<input type="radio" name="booking_mode" value="walk_in" class="js-abq-mode-radio" />
+									<span><?php esc_html_e( 'Walk-In (Antrean Langsung Hari Ini)', 'archon-booking-qris' ); ?></span>
+								</label>
+							</div>
+						</div>
+
+						<div class="abq-alert abq-alert--info abq-walkin-note js-abq-walkin-banner" style="display:none;">
+							<?php esc_html_e( 'Mode Walk-In aktif: Anda akan langsung mendapatkan nomor antrean untuk hari ini tanpa perlu memilih slot jam.', 'archon-booking-qris' ); ?>
+						</div>
+
+						<div class="abq-field js-abq-slots-wrap">
 							<label><?php esc_html_e( 'Pilih Slot Waktu', 'archon-booking-qris' ); ?></label>
 							<input type="hidden" name="slot_time" class="js-abq-slot-input" value="" />
 							<div class="abq-slots-grid js-abq-slots-grid">
@@ -245,6 +265,10 @@ final class Shortcodes {
 									<dd class="js-abq-ticket-service">-</dd>
 								</div>
 								<div class="abq-ticket-row">
+									<dt><?php esc_html_e( 'Mode Antrean', 'archon-booking-qris' ); ?></dt>
+									<dd class="js-abq-ticket-mode">-</dd>
+								</div>
+								<div class="abq-ticket-row">
 									<dt><?php esc_html_e( 'Jadwal', 'archon-booking-qris' ); ?></dt>
 									<dd class="js-abq-ticket-schedule">-</dd>
 								</div>
@@ -256,8 +280,12 @@ final class Shortcodes {
 									<dt><?php esc_html_e( 'Total Bayar', 'archon-booking-qris' ); ?></dt>
 									<dd class="js-abq-ticket-total">-</dd>
 								</div>
+								<div class="abq-ticket-row">
+									<dt><?php esc_html_e( 'Token Tiket', 'archon-booking-qris' ); ?></dt>
+									<dd><code class="js-abq-ticket-token">-</code></dd>
+								</div>
 							</dl>
-							<p class="abq-ticket-note"><?php esc_html_e( 'Simpan kode booking atau nomor antrean ini dan tunjukkan kepada petugas loket saat tiba.', 'archon-booking-qris' ); ?></p>
+							<p class="abq-ticket-note"><?php esc_html_e( 'Simpan kode booking, token tiket, atau nomor antrean ini dan tunjukkan kepada petugas loket saat tiba.', 'archon-booking-qris' ); ?></p>
 						</div>
 
 						<div class="abq-status-banner js-abq-status-banner">
@@ -336,7 +364,12 @@ final class Shortcodes {
 								<li class="abq-waiting-item">
 									<strong class="abq-waiting-number"><?php echo esc_html( (string) $item['queue_number'] ); ?></strong>
 									<span class="abq-waiting-meta">
-										<?php echo esc_html( (string) $item['service_name'] ); ?> · <?php echo esc_html( (string) $item['slot_time'] ); ?>
+										<?php
+										$item_mode = isset( $item['booking_mode'] ) ? (string) $item['booking_mode'] : 'scheduled';
+										echo 'walk_in' === $item_mode
+											? esc_html( (string) $item['service_name'] . ' · Walk-In (' . (string) $item['slot_time'] . ')' )
+											: esc_html( (string) $item['service_name'] . ' · ' . (string) $item['slot_time'] );
+										?>
 									</span>
 									<span class="abq-status-pill abq-status-pill--<?php echo esc_attr( (string) $item['status'] ); ?>">
 										<?php echo 'checked_in' === $item['status'] ? esc_html__( 'Check-In', 'archon-booking-qris' ) : esc_html__( 'Siap', 'archon-booking-qris' ); ?>

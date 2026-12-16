@@ -53,7 +53,36 @@ final class OperatorPage {
 		}
 
 		$request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : '';
-		if ( 'POST' !== $request_method || ! isset( $_POST['abq_operator_action'] ) ) {
+		if ( 'POST' !== $request_method ) {
+			return;
+		}
+
+		if ( isset( $_POST['abq_refund_status'], $_POST['booking_id'] ) ) {
+			check_admin_referer( 'abq_operator_refund', 'abq_refund_nonce' );
+
+			$booking_id    = absint( $_POST['booking_id'] );
+			$service_id    = isset( $_POST['service_id'] ) ? absint( $_POST['service_id'] ) : 0;
+			$refund_status = sanitize_key( wp_unslash( $_POST['abq_refund_status'] ) );
+
+			$result = $this->queue_service->update_refund_status( $booking_id, $refund_status );
+			if ( is_wp_error( $result ) ) {
+				$this->set_notice( 'error', $result->get_error_message() );
+			} else {
+				$this->set_notice(
+					'success',
+					sprintf(
+						/* translators: %s: new refund status */
+						__( 'Status refund transaksi diperbarui menjadi %s.', 'archon-booking-qris' ),
+						strtoupper( str_replace( '_', ' ', (string) $result['refund_status'] ) )
+					)
+				);
+			}
+
+			wp_safe_redirect( $this->get_page_url( $service_id > 0 ? array( 'service_id' => $service_id ) : array() ) );
+			exit;
+		}
+
+		if ( ! isset( $_POST['abq_operator_action'] ) ) {
 			return;
 		}
 
@@ -110,7 +139,15 @@ final class OperatorPage {
 			'in_progress'     => __( 'Sedang Dilayani', 'archon-booking-qris' ),
 			'completed'       => __( 'Selesai', 'archon-booking-qris' ),
 			'skipped'         => __( 'Dilewati', 'archon-booking-qris' ),
+			'no_show'         => __( 'No-Show', 'archon-booking-qris' ),
+			'cancelled'       => __( 'Dibatalkan', 'archon-booking-qris' ),
 			'expired'         => __( 'Kedaluwarsa', 'archon-booking-qris' ),
+		);
+
+		$refund_labels = array(
+			'none'           => __( 'Tanpa Refund', 'archon-booking-qris' ),
+			'refund_pending' => __( 'Refund Pending', 'archon-booking-qris' ),
+			'refunded'       => __( 'Sudah Refund', 'archon-booking-qris' ),
 		);
 		?>
 		<div class="wrap abq-admin-wrap abq-admin-operator-wrap" data-service-id="<?php echo esc_attr( (string) $filter_service_id ); ?>">
@@ -173,37 +210,63 @@ final class OperatorPage {
 					<p class="abq-admin-empty"><?php esc_html_e( 'Belum ada antrean untuk tanggal hari ini.', 'archon-booking-qris' ); ?></p>
 				<?php else : ?>
 					<div class="abq-admin-table-wrap">
-						<table class="wp-list-table widefat fixed striped abq-admin-table">
+						<table class="wp-list-table widefat striped abq-admin-table">
 							<thead>
 								<tr>
 									<th><?php esc_html_e( 'No. Antrean', 'archon-booking-qris' ); ?></th>
 									<th><?php esc_html_e( 'Kode Booking', 'archon-booking-qris' ); ?></th>
-									<th><?php esc_html_e( 'Layanan & Slot', 'archon-booking-qris' ); ?></th>
+									<th><?php esc_html_e( 'Layanan & Mode', 'archon-booking-qris' ); ?></th>
 									<th><?php esc_html_e( 'Pelanggan', 'archon-booking-qris' ); ?></th>
-									<th><?php esc_html_e( 'Status', 'archon-booking-qris' ); ?></th>
+									<th><?php esc_html_e( 'Status Antrean', 'archon-booking-qris' ); ?></th>
+									<th><?php esc_html_e( 'Status Refund', 'archon-booking-qris' ); ?></th>
 									<th class="abq-admin-col-operator-actions"><?php esc_html_e( 'Aksi Loket', 'archon-booking-qris' ); ?></th>
 								</tr>
 							</thead>
 							<tbody>
 								<?php foreach ( $rows as $row ) : ?>
 									<?php
-									$booking_id = (int) $row->id;
-									$status     = (string) $row->status;
-									$badge_cls  = 'abq-admin-badge--inactive';
+									$booking_id     = (int) $row->id;
+									$status         = (string) $row->status;
+									$booking_mode   = ! empty( $row->booking_mode ) ? (string) $row->booking_mode : 'scheduled';
+									$payment_status = ! empty( $row->payment_status ) ? (string) $row->payment_status : '';
+									$refund_status  = ! empty( $row->refund_status ) ? (string) $row->refund_status : 'none';
+									$is_paid_tx     = in_array( $payment_status, array( 'settlement', 'capture' ), true );
+
+									$badge_cls = 'abq-admin-badge--inactive';
 									if ( in_array( $status, array( 'confirmed', 'checked_in' ), true ) ) {
 										$badge_cls = 'abq-admin-badge--active';
 									} elseif ( 'in_progress' === $status ) {
 										$badge_cls = 'abq-admin-badge--serving';
-									} elseif ( in_array( $status, array( 'expired', 'skipped' ), true ) ) {
+									} elseif ( in_array( $status, array( 'expired', 'skipped', 'no_show', 'cancelled' ), true ) ) {
 										$badge_cls = 'abq-admin-badge--closed';
+									}
+
+									$refund_cls = 'abq-admin-badge--inactive';
+									if ( 'refund_pending' === $refund_status ) {
+										$refund_cls = 'abq-admin-badge--warning';
+									} elseif ( 'refunded' === $refund_status ) {
+										$refund_cls = 'abq-admin-badge--serving';
 									}
 									?>
 									<tr data-booking-id="<?php echo esc_attr( (string) $booking_id ); ?>">
 										<td><strong class="abq-admin-queue-code"><?php echo esc_html( (string) $row->queue_number ); ?></strong></td>
-										<td><code><?php echo esc_html( (string) $row->booking_code ); ?></code></td>
+										<td>
+											<code><?php echo esc_html( (string) $row->booking_code ); ?></code>
+											<?php if ( ! empty( $row->ticket_token ) ) : ?>
+												<div class="abq-admin-row-desc" title="<?php esc_attr_e( 'Token Tiket', 'archon-booking-qris' ); ?>">
+													<?php echo esc_html( substr( (string) $row->ticket_token, 0, 10 ) . '...' ); ?>
+												</div>
+											<?php endif; ?>
+										</td>
 										<td>
 											<strong><?php echo esc_html( (string) $row->service_name ); ?></strong>
-											<div class="abq-admin-row-desc"><?php echo esc_html( substr( (string) $row->slot_time, 0, 5 ) ); ?></div>
+											<div class="abq-admin-row-desc">
+												<?php
+												echo 'walk_in' === $booking_mode
+													? esc_html( sprintf( __( 'Walk-In · %s', 'archon-booking-qris' ), substr( (string) $row->slot_time, 0, 5 ) ) )
+													: esc_html( sprintf( __( 'Terjadwal · %s', 'archon-booking-qris' ), substr( (string) $row->slot_time, 0, 5 ) ) );
+												?>
+											</div>
 										</td>
 										<td>
 											<strong><?php echo esc_html( (string) $row->customer_name ); ?></strong>
@@ -215,22 +278,43 @@ final class OperatorPage {
 											</span>
 										</td>
 										<td>
+											<?php if ( $is_paid_tx ) : ?>
+												<span class="abq-admin-badge <?php echo esc_attr( $refund_cls ); ?>">
+													<?php echo esc_html( $refund_labels[ $refund_status ] ?? $refund_status ); ?>
+												</span>
+												<div class="abq-admin-refund-actions">
+													<?php if ( 'none' === $refund_status ) : ?>
+														<?php $this->render_refund_button( $booking_id, $filter_service_id, 'refund_pending', __( 'Ajukan Refund', 'archon-booking-qris' ) ); ?>
+													<?php elseif ( 'refund_pending' === $refund_status ) : ?>
+														<?php $this->render_refund_button( $booking_id, $filter_service_id, 'refunded', __( 'Tandai Refunded', 'archon-booking-qris' ) ); ?>
+														<?php $this->render_refund_button( $booking_id, $filter_service_id, 'none', __( 'Batal Refund', 'archon-booking-qris' ) ); ?>
+													<?php endif; ?>
+												</div>
+											<?php else : ?>
+												<span class="abq-admin-row-desc"><?php esc_html_e( 'N/A', 'archon-booking-qris' ); ?></span>
+											<?php endif; ?>
+										</td>
+										<td>
 											<div class="abq-admin-actions">
 												<?php if ( in_array( $status, array( 'confirmed', 'skipped' ), true ) ) : ?>
 													<?php $this->render_action_button( $booking_id, $filter_service_id, 'check_in', __( 'Check-In', 'archon-booking-qris' ) ); ?>
 												<?php endif; ?>
 
-												<?php if ( in_array( $status, array( 'checked_in', 'confirmed', 'skipped' ), true ) ) : ?>
+												<?php if ( in_array( $status, array( 'checked_in', 'confirmed' ), true ) ) : ?>
 													<?php $this->render_action_button( $booking_id, $filter_service_id, 'call_next', __( 'Panggil', 'archon-booking-qris' ), 'button-primary' ); ?>
 												<?php endif; ?>
 
-												<?php if ( 'in_progress' === $status ) : ?>
-													<?php $this->render_action_button( $booking_id, $filter_service_id, 'recall', __( 'Panggil Ulang', 'archon-booking-qris' ) ); ?>
+												<?php if ( in_array( $status, array( 'in_progress', 'skipped' ), true ) ) : ?>
+													<?php $this->render_action_button( $booking_id, $filter_service_id, 'recall', __( 'Panggil Ulang', 'archon-booking-qris' ), 'skipped' === $status ? 'button-primary' : '' ); ?>
 												<?php endif; ?>
 
 												<?php if ( in_array( $status, array( 'confirmed', 'checked_in', 'in_progress' ), true ) ) : ?>
 													<?php $this->render_action_button( $booking_id, $filter_service_id, 'complete', __( 'Selesai', 'archon-booking-qris' ) ); ?>
-													<?php $this->render_action_button( $booking_id, $filter_service_id, 'skip', __( 'Lewati', 'archon-booking-qris' ), 'abq-admin-btn-danger' ); ?>
+													<?php $this->render_action_button( $booking_id, $filter_service_id, 'skip', __( 'Lewati', 'archon-booking-qris' ) ); ?>
+												<?php endif; ?>
+
+												<?php if ( in_array( $status, array( 'confirmed', 'checked_in', 'in_progress', 'skipped' ), true ) ) : ?>
+													<?php $this->render_action_button( $booking_id, $filter_service_id, 'no_show', __( 'No-Show', 'archon-booking-qris' ), 'abq-admin-btn-danger' ); ?>
 												<?php endif; ?>
 											</div>
 										</td>
@@ -268,6 +352,34 @@ final class OperatorPage {
 				data-action="<?php echo esc_attr( $action ); ?>"
 				data-booking-id="<?php echo esc_attr( (string) $booking_id ); ?>"
 				data-service-id="<?php echo esc_attr( (string) $service_id ); ?>"
+			>
+				<?php echo esc_html( $label ); ?>
+			</button>
+		</form>
+		<?php
+	}
+
+	/**
+	 * Render a nonce-protected refund status action button enhanced with JS REST handler.
+	 *
+	 * @param int    $booking_id    Booking ID.
+	 * @param int    $service_id    Active service filter ID.
+	 * @param string $refund_status Target refund status.
+	 * @param string $label         Button label.
+	 * @return void
+	 */
+	private function render_refund_button( int $booking_id, int $service_id, string $refund_status, string $label ): void {
+		?>
+		<form method="post" action="<?php echo esc_url( $this->get_page_url() ); ?>" class="abq-admin-inline-form">
+			<?php wp_nonce_field( 'abq_operator_refund', 'abq_refund_nonce' ); ?>
+			<input type="hidden" name="abq_refund_status" value="<?php echo esc_attr( $refund_status ); ?>" />
+			<input type="hidden" name="booking_id" value="<?php echo esc_attr( (string) $booking_id ); ?>" />
+			<input type="hidden" name="service_id" value="<?php echo esc_attr( (string) $service_id ); ?>" />
+			<button
+				type="submit"
+				class="button button-small button-link js-abq-refund-btn"
+				data-refund-status="<?php echo esc_attr( $refund_status ); ?>"
+				data-booking-id="<?php echo esc_attr( (string) $booking_id ); ?>"
 			>
 				<?php echo esc_html( $label ); ?>
 			</button>
