@@ -166,6 +166,41 @@
 	border: 1px solid #f1b7b9;
 }
 
+.abq-admin-badge--serving {
+	background-color: #e6f4ff;
+	color: #0958d9;
+	border: 1px solid #91caff;
+}
+
+.abq-admin-operator-header {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+}
+
+.abq-admin-operator-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.abq-admin-inline-form {
+	display: inline-block;
+	margin: 0;
+}
+
+.abq-admin-col-operator-actions {
+	width: 280px;
+}
+
+.abq-admin-queue-code {
+	font-size: 15px;
+	color: #0f766e;
+}
+
 .abq-admin-actions {
 	display: flex;
 	flex-wrap: wrap;

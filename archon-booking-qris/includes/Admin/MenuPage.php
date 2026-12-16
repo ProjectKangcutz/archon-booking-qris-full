@@ -7,6 +7,9 @@
 
 namespace ArchonDigital\BookingQris\Admin;
 
+use ArchonDigital\BookingQris\Plugin;
+use ArchonDigital\BookingQris\Services\QueueService;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -38,6 +41,13 @@ final class MenuPage {
 	public const SETTINGS_SLUG = 'archon-booking-qris-settings';
 
 	/**
+	 * Queue operator counter submenu slug.
+	 *
+	 * @var string
+	 */
+	public const OPERATOR_SLUG = 'archon-booking-qris-operator';
+
+	/**
 	 * Services admin page controller.
 	 *
 	 * @var ServicesPage
@@ -59,6 +69,13 @@ final class MenuPage {
 	private SettingsPage $settings_page;
 
 	/**
+	 * Operator Loket admin page controller.
+	 *
+	 * @var OperatorPage
+	 */
+	private OperatorPage $operator_page;
+
+	/**
 	 * Registered page hook suffixes for conditional asset loading.
 	 *
 	 * @var string[]
@@ -66,12 +83,22 @@ final class MenuPage {
 	private array $hook_suffixes = array();
 
 	/**
-	 * Initialize page controllers.
+	 * Hook suffix specifically for the Operator Loket page.
+	 *
+	 * @var string
 	 */
-	public function __construct() {
+	private string $operator_hook_suffix = '';
+
+	/**
+	 * Initialize page controllers.
+	 *
+	 * @param QueueService $queue_service Queue domain service.
+	 */
+	public function __construct( QueueService $queue_service ) {
 		$this->services_page  = new ServicesPage();
 		$this->schedules_page = new SchedulesPage();
 		$this->settings_page  = new SettingsPage();
+		$this->operator_page  = new OperatorPage( $queue_service );
 	}
 
 	/**
@@ -127,6 +154,15 @@ final class MenuPage {
 			array( $this->settings_page, 'render' )
 		);
 
+		$operator_hook = add_submenu_page(
+			self::MENU_SLUG,
+			__( 'Operator Loket — Archon Booking', 'archon-booking-qris' ),
+			__( 'Operator Loket', 'archon-booking-qris' ),
+			Plugin::CAPABILITY_MANAGE_QUEUE,
+			self::OPERATOR_SLUG,
+			array( $this->operator_page, 'render' )
+		);
+
 		if ( is_string( $top_hook ) && '' !== $top_hook ) {
 			$this->hook_suffixes[] = $top_hook;
 		}
@@ -148,11 +184,17 @@ final class MenuPage {
 			add_action( 'load-' . $settings_hook, array( $this->settings_page, 'handle_actions' ) );
 		}
 
+		if ( is_string( $operator_hook ) && '' !== $operator_hook ) {
+			$this->hook_suffixes[]      = $operator_hook;
+			$this->operator_hook_suffix = $operator_hook;
+			add_action( 'load-' . $operator_hook, array( $this->operator_page, 'handle_actions' ) );
+		}
+
 		$this->hook_suffixes = array_values( array_unique( $this->hook_suffixes ) );
 	}
 
 	/**
-	 * Enqueue plugin admin stylesheet only on Archon Booking admin screens.
+	 * Enqueue plugin admin stylesheet and operator script only on plugin screens.
 	 *
 	 * @param string $hook_suffix Current admin screen hook suffix.
 	 * @return void
@@ -168,5 +210,24 @@ final class MenuPage {
 			array(),
 			ABQ_VERSION
 		);
+
+		if ( '' !== $this->operator_hook_suffix && $hook_suffix === $this->operator_hook_suffix ) {
+			wp_enqueue_script(
+				'abq-admin-operator',
+				ABQ_PLUGIN_URL . 'assets/js/admin-operator.js',
+				array(),
+				ABQ_VERSION,
+				true
+			);
+
+			wp_localize_script(
+				'abq-admin-operator',
+				'abqOperatorConfig',
+				array(
+					'restUrl' => esc_url_raw( rest_url( 'archon-bq/v1/operator/action' ) ),
+					'nonce'   => wp_create_nonce( 'wp_rest' ),
+				)
+			);
+		}
 	}
 }

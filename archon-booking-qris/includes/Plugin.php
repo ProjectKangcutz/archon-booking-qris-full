@@ -129,8 +129,11 @@ final class Plugin {
 		$rest_controller = new Api\RestController( $this->queue_service(), $this->midtrans_client() );
 		$rest_controller->register();
 
+		$shortcodes = new Frontend\Shortcodes( $this->queue_service() );
+		$shortcodes->register();
+
 		if ( is_admin() ) {
-			$menu_page = new Admin\MenuPage();
+			$menu_page = new Admin\MenuPage( $this->queue_service() );
 			$menu_page->register();
 		}
 	}

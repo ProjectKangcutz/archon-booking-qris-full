@@ -421,6 +421,261 @@ final class QueueService {
 	}
 
 	/**
+	 * Fetch all active services ordered by ID.
+	 *
+	 * @return object[]
+	 */
+	public function get_active_services(): array {
+		global $wpdb;
+
+		$tables = Schema::get_table_names();
+		$table  = $tables['services'];
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( "SELECT id, name, description, price, duration_minutes, slot_capacity, queue_prefix FROM `{$table}` WHERE is_active = 1 ORDER BY id ASC" );
+
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * Fetch sanitized daily queue snapshot for public display boards.
+	 *
+	 * @param int|null    $service_id Optional service ID filter.
+	 * @param string|null $date       Optional YYYY-MM-DD date (defaults to today).
+	 * @return array<string, mixed>
+	 */
+	public function get_daily_queue_snapshot( ?int $service_id = null, ?string $date = null ): array {
+		$target_date = ( null !== $date && $this->is_valid_date( $date ) ) ? $date : current_time( 'Y-m-d' );
+		$rows        = $this->query_daily_queue_rows(
+			$target_date,
+			$service_id,
+			array( 'confirmed', 'checked_in', 'in_progress', 'completed', 'skipped' )
+		);
+
+		$now_serving = array();
+		$waiting     = array();
+		$completed   = 0;
+
+		foreach ( $rows as $row ) {
+			$item = array(
+				'queue_number'   => (string) $row->queue_number,
+				'queue_sequence' => (int) $row->queue_sequence,
+				'service_id'     => (int) $row->service_id,
+				'service_name'   => (string) $row->service_name,
+				'slot_time'      => substr( (string) $row->slot_time, 0, 5 ),
+				'status'         => (string) $row->status,
+				'updated_at'     => (string) $row->updated_at,
+			);
+
+			if ( 'in_progress' === $row->status ) {
+				$now_serving[] = $item;
+			} elseif ( in_array( $row->status, array( 'checked_in', 'confirmed' ), true ) ) {
+				$waiting[] = $item;
+			} elseif ( 'completed' === $row->status ) {
+				++$completed;
+			}
+		}
+
+		usort(
+			$now_serving,
+			static function ( array $a, array $b ): int {
+				return strcmp( $b['updated_at'], $a['updated_at'] );
+			}
+		);
+
+		return array(
+			'date'            => $target_date,
+			'generated_at'    => current_time( 'mysql' ),
+			'now_serving'     => $now_serving,
+			'waiting'         => $waiting,
+			'waiting_count'   => count( $waiting ),
+			'completed_count' => $completed,
+		);
+	}
+
+	/**
+	 * Fetch full daily booking queue rows for the WP Admin operator panel.
+	 *
+	 * @param string|null $date       Optional YYYY-MM-DD date (defaults to today).
+	 * @param int|null    $service_id Optional service ID filter.
+	 * @return object[]
+	 */
+	public function get_operator_queue( ?string $date = null, ?int $service_id = null ): array {
+		$target_date = ( null !== $date && $this->is_valid_date( $date ) ) ? $date : current_time( 'Y-m-d' );
+
+		return $this->query_daily_queue_rows(
+			$target_date,
+			$service_id,
+			array( 'pending_payment', 'confirmed', 'checked_in', 'in_progress', 'completed', 'skipped', 'expired' )
+		);
+	}
+
+	/**
+	 * Execute an operator queue state transition (check_in, call_next, recall, skip, complete).
+	 *
+	 * @param string   $action     Operator action name.
+	 * @param int      $booking_id Target booking ID (optional for call_next).
+	 * @param int|null $service_id Optional service filter for auto call_next.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public function perform_operator_action( string $action, int $booking_id = 0, ?int $service_id = null ) {
+		$action = sanitize_key( $action );
+		$valid  = array( 'check_in', 'call_next', 'recall', 'skip', 'complete' );
+
+		if ( ! in_array( $action, $valid, true ) ) {
+			return new WP_Error( 'abq_invalid_operator_action', __( 'Aksi operator tidak valid.', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		global $wpdb;
+
+		$tables         = Schema::get_table_names();
+		$bookings_table = $tables['bookings'];
+		$today          = current_time( 'Y-m-d' );
+
+		if ( $booking_id <= 0 && 'call_next' === $action ) {
+			$sql = "SELECT id FROM `{$bookings_table}`
+				WHERE booking_date = %s
+				AND status IN ('checked_in', 'confirmed')";
+			$params = array( $today );
+
+			if ( null !== $service_id && $service_id > 0 ) {
+				$sql     .= ' AND service_id = %d';
+				$params[] = $service_id;
+			}
+
+			$sql .= " ORDER BY CASE WHEN status = 'checked_in' THEN 0 ELSE 1 END ASC, slot_time ASC, queue_sequence ASC LIMIT 1";
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			$booking_id = (int) $wpdb->get_var( $wpdb->prepare( $sql, $params ) );
+
+			if ( $booking_id <= 0 ) {
+				return new WP_Error( 'abq_no_waiting_queue', __( 'Tidak ada antrean berikutnya yang menunggu.', 'archon-booking-qris' ), array( 'status' => 404 ) );
+			}
+		}
+
+		if ( $booking_id <= 0 ) {
+			return new WP_Error( 'abq_invalid_booking_id', __( 'ID booking wajib diisi.', 'archon-booking-qris' ), array( 'status' => 400 ) );
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$booking = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT id, booking_code, queue_number, status FROM `{$bookings_table}` WHERE id = %d LIMIT 1",
+				$booking_id
+			)
+		);
+
+		if ( ! is_object( $booking ) ) {
+			return new WP_Error( 'abq_booking_not_found', __( 'Booking tidak ditemukan.', 'archon-booking-qris' ), array( 'status' => 404 ) );
+		}
+
+		$current = (string) $booking->status;
+		$next    = $current;
+
+		switch ( $action ) {
+			case 'check_in':
+				if ( ! in_array( $current, array( 'confirmed', 'skipped' ), true ) ) {
+					return new WP_Error( 'abq_invalid_transition', __( 'Hanya booking berstatus Confirmed/Skipped yang dapat Check-In.', 'archon-booking-qris' ), array( 'status' => 409 ) );
+				}
+				$next = 'checked_in';
+				break;
+
+			case 'call_next':
+				if ( ! in_array( $current, array( 'checked_in', 'confirmed', 'skipped' ), true ) ) {
+					return new WP_Error( 'abq_invalid_transition', __( 'Booking tidak dalam antrean tunggu untuk dipanggil.', 'archon-booking-qris' ), array( 'status' => 409 ) );
+				}
+				$next = 'in_progress';
+				break;
+
+			case 'recall':
+				if ( 'in_progress' !== $current ) {
+					return new WP_Error( 'abq_invalid_transition', __( 'Hanya antrean berstatus In Progress yang dapat dipanggil ulang.', 'archon-booking-qris' ), array( 'status' => 409 ) );
+				}
+				$next = 'in_progress';
+				break;
+
+			case 'skip':
+				if ( ! in_array( $current, array( 'confirmed', 'checked_in', 'in_progress' ), true ) ) {
+					return new WP_Error( 'abq_invalid_transition', __( 'Status booking tidak dapat dilewati.', 'archon-booking-qris' ), array( 'status' => 409 ) );
+				}
+				$next = 'skipped';
+				break;
+
+			case 'complete':
+				if ( ! in_array( $current, array( 'in_progress', 'checked_in', 'confirmed' ), true ) ) {
+					return new WP_Error( 'abq_invalid_transition', __( 'Status booking tidak dapat diselesaikan.', 'archon-booking-qris' ), array( 'status' => 409 ) );
+				}
+				$next = 'completed';
+				break;
+		}
+
+		$now     = current_time( 'mysql' );
+		$updated = $wpdb->update(
+			$bookings_table,
+			array(
+				'status'     => $next,
+				'updated_at' => $now,
+			),
+			array( 'id' => $booking_id ),
+			array( '%s', '%s' ),
+			array( '%d' )
+		);
+
+		if ( false === $updated ) {
+			return new WP_Error( 'abq_db_error', __( 'Gagal memperbarui status antrean.', 'archon-booking-qris' ), array( 'status' => 500 ) );
+		}
+
+		return array(
+			'ok'           => true,
+			'booking_id'   => $booking_id,
+			'booking_code' => (string) $booking->booking_code,
+			'queue_number' => (string) $booking->queue_number,
+			'action'       => $action,
+			'status'       => $next,
+			'updated_at'   => $now,
+		);
+	}
+
+	/**
+	 * Query daily queue rows joined with service metadata.
+	 *
+	 * @param string   $date       Date (YYYY-MM-DD).
+	 * @param int|null $service_id Optional service ID filter.
+	 * @param string[] $statuses   Allowed booking statuses.
+	 * @return object[]
+	 */
+	private function query_daily_queue_rows( string $date, ?int $service_id, array $statuses ): array {
+		global $wpdb;
+
+		$tables         = Schema::get_table_names();
+		$bookings_table = $tables['bookings'];
+		$services_table = $tables['services'];
+
+		$placeholders = implode( ', ', array_fill( 0, count( $statuses ), '%s' ) );
+		$params       = array_merge( array( $date ), $statuses );
+
+		$sql = "SELECT b.id, b.booking_code, b.service_id, b.booking_date, b.slot_time,
+				b.queue_number, b.queue_sequence, b.customer_name, b.customer_phone,
+				b.status, b.expires_at, b.updated_at, s.name AS service_name
+			FROM `{$bookings_table}` b
+			INNER JOIN `{$services_table}` s ON b.service_id = s.id
+			WHERE b.booking_date = %s
+			AND b.status IN ({$placeholders})";
+
+		if ( null !== $service_id && $service_id > 0 ) {
+			$sql     .= ' AND b.service_id = %d';
+			$params[] = $service_id;
+		}
+
+		$sql .= ' ORDER BY b.slot_time ASC, b.queue_sequence ASC, b.id ASC';
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ) );
+
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
 	 * Retrieve an active service record by ID.
 	 *
 	 * @param int $service_id Service ID.

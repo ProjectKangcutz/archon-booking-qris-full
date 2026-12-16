@@ -8,6 +8,7 @@
 namespace ArchonDigital\BookingQris\Api;
 
 use ArchonDigital\BookingQris\Payment\MidtransClient;
+use ArchonDigital\BookingQris\Plugin;
 use ArchonDigital\BookingQris\Services\QueueService;
 use WP_Error;
 use WP_REST_Request;
@@ -166,6 +167,64 @@ final class RestController {
 				'permission_callback' => '__return_true',
 			)
 		);
+
+		register_rest_route(
+			self::API_NAMESPACE,
+			'/queue/display',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'get_queue_display' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'service_id' => array(
+						'required'          => false,
+						'type'              => 'integer',
+						'sanitize_callback' => 'absint',
+					),
+					'date'       => array(
+						'required'          => false,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::API_NAMESPACE,
+			'/operator/action',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_operator_action' ),
+				'permission_callback' => array( $this, 'can_manage_queue' ),
+				'args'                => array(
+					'action'     => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_key',
+					),
+					'booking_id' => array(
+						'required'          => false,
+						'type'              => 'integer',
+						'sanitize_callback' => 'absint',
+					),
+					'service_id' => array(
+						'required'          => false,
+						'type'              => 'integer',
+						'sanitize_callback' => 'absint',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Permission callback for operator queue management routes.
+	 *
+	 * @return bool
+	 */
+	public function can_manage_queue(): bool {
+		return current_user_can( Plugin::CAPABILITY_MANAGE_QUEUE ) || current_user_can( 'manage_options' );
 	}
 
 	/**
@@ -256,6 +315,48 @@ final class RestController {
 		}
 
 		$result = $this->midtrans_client->handle_webhook( $payload );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * Handle GET /wp-json/archon-bq/v1/queue/display.
+	 *
+	 * @param WP_REST_Request $request REST request object.
+	 * @return WP_REST_Response
+	 */
+	public function get_queue_display( WP_REST_Request $request ): WP_REST_Response {
+		$service_id = absint( $request->get_param( 'service_id' ) );
+		$date       = trim( sanitize_text_field( (string) $request->get_param( 'date' ) ) );
+
+		$snapshot = $this->queue_service->get_daily_queue_snapshot(
+			$service_id > 0 ? $service_id : null,
+			'' !== $date ? $date : null
+		);
+
+		return new WP_REST_Response( $snapshot, 200 );
+	}
+
+	/**
+	 * Handle POST /wp-json/archon-bq/v1/operator/action.
+	 *
+	 * @param WP_REST_Request $request REST request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function handle_operator_action( WP_REST_Request $request ) {
+		$action     = sanitize_key( (string) $request->get_param( 'action' ) );
+		$booking_id = absint( $request->get_param( 'booking_id' ) );
+		$service_id = absint( $request->get_param( 'service_id' ) );
+
+		$result = $this->queue_service->perform_operator_action(
+			$action,
+			$booking_id,
+			$service_id > 0 ? $service_id : null
+		);
+
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
